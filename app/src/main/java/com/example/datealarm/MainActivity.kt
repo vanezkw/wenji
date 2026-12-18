@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var pendingClipboardImport by mutableStateOf(false)
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
     private var pendingDeleteAlarm by mutableStateOf<DateAlarm?>(null)
+    private var showEmptyTrashDialog by mutableStateOf(false)
 
     private var titleState by mutableStateOf("")
     private var dateTimeState by mutableStateOf(LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0))
@@ -426,6 +427,30 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+
+        // 清空回收站二次确认弹窗
+        if (showEmptyTrashDialog) {
+            AlertDialog(
+                onDismissRequest = { showEmptyTrashDialog = false },
+                title = { Text("清空回收站？") },
+                text = { Text("将彻底删除回收站里的全部 ${trashState.size} 条记录，删除后无法恢复。") },
+                confirmButton = {
+                    Button(onClick = {
+                        store.emptyTrash()
+                        refreshAlarms()
+                        showEmptyTrashDialog = false
+                        Toast.makeText(this@MainActivity, "回收站已清空", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("全部清空")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEmptyTrashDialog = false }) {
+                        Text("取消")
+                    }
+                }
+            )
+        }
     }
 
     private fun restoreAlarm(alarm: DateAlarm) {
@@ -470,12 +495,12 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold
                     )
                     if (filterIndex == 2 && trashState.isNotEmpty()) {
-                        TextButton(onClick = {
-                            store.emptyTrash()
-                            refreshAlarms()
-                            Toast.makeText(this@MainActivity, "回收站已清空", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("清空回收站", color = MaterialTheme.colorScheme.error)
+                        IconButton(onClick = { showEmptyTrashDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "清空回收站",
+                                tint = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                 }
