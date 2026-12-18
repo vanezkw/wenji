@@ -36,7 +36,7 @@ class WenjiWidgetProvider : AppWidgetProvider() {
             val upcoming = AlarmStore(context).getAll().filter { it.triggerAtMillis > now }
             val top3 = upcoming.take(3)
 
-            views.setTextViewText(R.id.widgetHeader, "闻记 · 待提醒 (${upcoming.size})")
+            views.setTextViewText(R.id.widgetHeader, "闻记")
 
             val openAppIntent = PendingIntent.getActivity(
                 context,
