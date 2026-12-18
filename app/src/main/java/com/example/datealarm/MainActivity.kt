@@ -115,7 +115,6 @@ class MainActivity : ComponentActivity() {
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
     private var pendingDeleteAlarm by mutableStateOf<DateAlarm?>(null)
     private var showEmptyTrashDialog by mutableStateOf(false)
-    private var showExitConfirmDialog by mutableStateOf(false)
     private var lastBackPressMillis = 0L
 
     private var titleState by mutableStateOf("")
@@ -278,17 +277,17 @@ class MainActivity : ComponentActivity() {
     private fun AppRoot() {
         val missingCount = permissionStatus.missingCount
 
-        // 防误触返回退出：非首页先切回首页；首页首次返回提示，2秒内连续第二次返回弹确认框
+        // 防误触返回退出：非首页先切回首页；首页首次返回 Toast 提示「再按一次退出」，3 秒内再按一次直接退出
         BackHandler(enabled = !showAddSheet && detailAlarm == null && pendingDeleteAlarm == null && !showEmptyTrashDialog) {
             if (selectedTab != 0) {
                 selectedTab = 0
             } else {
                 val now = System.currentTimeMillis()
-                if (now - lastBackPressMillis <= 2000L) {
-                    showExitConfirmDialog = true
+                if (now - lastBackPressMillis <= 3000L) {
+                    finish()
                 } else {
                     lastBackPressMillis = now
-                    Toast.makeText(this@MainActivity, "再滑一次返回可退出闻记", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "再按一次退出", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -492,28 +491,6 @@ class MainActivity : ComponentActivity() {
                 dismissButton = {
                     TextButton(onClick = { showEmptyTrashDialog = false }) {
                         Text("取消")
-                    }
-                }
-            )
-        }
-
-        // 连续两次返回退出确认弹窗
-        if (showExitConfirmDialog) {
-            AlertDialog(
-                onDismissRequest = { showExitConfirmDialog = false },
-                title = { Text("关闭闻记？") },
-                text = { Text("关闭后已设置的日期闹钟仍会在后台按时提醒。") },
-                confirmButton = {
-                    Button(onClick = {
-                        showExitConfirmDialog = false
-                        finish()
-                    }) {
-                        Text("退出应用")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showExitConfirmDialog = false }) {
-                        Text("再留一会")
                     }
                 }
             )
