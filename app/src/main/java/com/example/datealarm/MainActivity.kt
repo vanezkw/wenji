@@ -829,49 +829,64 @@ class MainActivity : ComponentActivity() {
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Text(
+                text = "闻记闹钟",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            // 默认 3 行高度的多行输入框（最多 100 字符），右下角放「清空 / 粘贴」
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = "闻记闹钟",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
+                OutlinedTextField(
+                    value = titleState,
+                    onValueChange = {
+                        titleState = it.take(MAX_TITLE_LENGTH)
+                        errorHintState = null
+                    },
+                    label = { Text("提醒内容") },
+                    placeholder = { Text("例如：下周二上午10点项目评审") },
+                    minLines = 3,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (titleState.isNotEmpty()) {
-                        TextButton(onClick = {
-                            titleState = ""
-                            sourceState = "手动创建"
-                            errorHintState = null
-                        }) {
-                            Text("清空")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${titleState.length} / $MAX_TITLE_LENGTH 字",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (titleState.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    titleState = ""
+                                    sourceState = "手动创建"
+                                    errorHintState = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("清空", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
-                    }
-                    TextButton(onClick = { importFromClipboard() }) {
-                        Text("粘贴")
+                        TextButton(
+                            onClick = { importFromClipboard() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("粘贴", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
-
-            // 默认 3 行高度的多行输入框（最多 100 字符）
-            OutlinedTextField(
-                value = titleState,
-                onValueChange = {
-                    titleState = it.take(MAX_TITLE_LENGTH)
-                    errorHintState = null
-                },
-                label = { Text("提醒内容") },
-                placeholder = { Text("例如：下周二上午10点项目评审") },
-                supportingText = {
-                    Text("${titleState.length} / $MAX_TITLE_LENGTH 字")
-                },
-                minLines = 3,
-                maxLines = 5,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
 
             // 快捷时间选项：4 项单行铺满，无需横向滑动（10分钟后 / 半小时后 / 1小时后 / 2小时后）
             Row(
