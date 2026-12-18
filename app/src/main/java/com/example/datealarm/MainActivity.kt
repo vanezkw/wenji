@@ -550,24 +550,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 横向分类胶囊条：独占整行，保证「待提醒 / 已过期 / 回收站」完整展示
+            // 顶部三等分分类栏：均分整行宽度，无需滚动
             item {
-                LazyRow(
+                val tabs = listOf(
+                    "待提醒 (${upcomingAlarms.size})",
+                    "已过期 (${expiredAlarms.size})",
+                    "回收站 (${trashState.size})"
+                )
+                Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val tabs = listOf(
-                        "待提醒 (${upcomingAlarms.size})",
-                        "已过期 (${expiredAlarms.size})",
-                        "回收站 (${trashState.size})"
-                    )
-                    items(tabs.indices.toList()) { idx ->
-                        FilterChip(
+                    tabs.forEachIndexed { idx, label ->
+                        SegmentPill(
+                            text = label,
                             selected = filterIndex == idx,
                             onClick = { filterIndex = idx },
-                            label = { Text(tabs[idx]) },
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -1214,81 +1214,70 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 快捷日期选择：今天 / 昨天 / 前天 / 本周 / 选择日期（仅限今天及之前）
+            // 快捷日期选择：五等分不滚动（今天 / 昨天 / 前天 / 本周 / 更早）
             item {
-                LazyRow(
+                val isCustom = !logWeekMode &&
+                    logDateState != today &&
+                    logDateState != yesterday &&
+                    logDateState != dayBefore
+                val shortMdFmt = DateTimeFormatter.ofPattern("M/d")
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    item {
-                        FilterChip(
-                            selected = !logWeekMode && logDateState == today,
-                            onClick = {
-                                logWeekMode = false
-                                logDateState = today
-                            },
-                            label = { Text("今天") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = !logWeekMode && logDateState == yesterday,
-                            onClick = {
-                                logWeekMode = false
-                                logDateState = yesterday
-                            },
-                            label = { Text("昨天") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = !logWeekMode && logDateState == dayBefore,
-                            onClick = {
-                                logWeekMode = false
-                                logDateState = dayBefore
-                            },
-                            label = { Text("前天") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = logWeekMode,
-                            onClick = { logWeekMode = true },
-                            label = { Text("本周") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        val isCustom = !logWeekMode &&
-                            logDateState != today &&
-                            logDateState != yesterday &&
-                            logDateState != dayBefore
-                        FilterChip(
-                            selected = isCustom,
-                            onClick = {
-                                val dialog = DatePickerDialog(
-                                    this@MainActivity,
-                                    { _, y, m, d ->
-                                        logWeekMode = false
-                                        logDateState = LocalDate.of(y, m + 1, d)
-                                    },
-                                    logDateState.year,
-                                    logDateState.monthValue - 1,
-                                    logDateState.dayOfMonth
-                                )
-                                dialog.datePicker.maxDate = System.currentTimeMillis()
-                                dialog.show()
-                            },
-                            label = {
-                                Text(if (isCustom) logDateState.format(mdFmt) else "选择日期")
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
+                    SegmentPill(
+                        text = "今天",
+                        selected = !logWeekMode && logDateState == today,
+                        onClick = {
+                            logWeekMode = false
+                            logDateState = today
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentPill(
+                        text = "昨天",
+                        selected = !logWeekMode && logDateState == yesterday,
+                        onClick = {
+                            logWeekMode = false
+                            logDateState = yesterday
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentPill(
+                        text = "前天",
+                        selected = !logWeekMode && logDateState == dayBefore,
+                        onClick = {
+                            logWeekMode = false
+                            logDateState = dayBefore
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentPill(
+                        text = "本周",
+                        selected = logWeekMode,
+                        onClick = { logWeekMode = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentPill(
+                        text = if (isCustom) logDateState.format(shortMdFmt) else "更早",
+                        selected = isCustom,
+                        onClick = {
+                            val dialog = DatePickerDialog(
+                                this@MainActivity,
+                                { _, y, m, d ->
+                                    logWeekMode = false
+                                    logDateState = LocalDate.of(y, m + 1, d)
+                                },
+                                logDateState.year,
+                                logDateState.monthValue - 1,
+                                logDateState.dayOfMonth
+                            )
+                            dialog.datePicker.maxDate = System.currentTimeMillis()
+                            dialog.show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -1408,6 +1397,43 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun SegmentPill(
+        text: String,
+        selected: Boolean,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.height(36.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
