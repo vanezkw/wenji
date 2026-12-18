@@ -36,9 +36,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -497,9 +497,9 @@ class MainActivity : ComponentActivity() {
                     if (filterIndex == 2 && trashState.isNotEmpty()) {
                         IconButton(onClick = { showEmptyTrashDialog = true }) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
+                                imageVector = Icons.Outlined.Delete,
                                 contentDescription = "清空回收站",
-                                tint = MaterialTheme.colorScheme.error
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -708,9 +708,9 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
+                                imageVector = Icons.Outlined.Delete,
                                 contentDescription = if (isTrash) "彻底删除" else "删除",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
