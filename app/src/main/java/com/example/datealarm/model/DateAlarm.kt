@@ -6,5 +6,6 @@ data class DateAlarm(
     val triggerAtMillis: Long,
     val source: String = "手动创建",
     val enabled: Boolean = true,
-    val deletedAtMillis: Long? = null
+    val deletedAtMillis: Long? = null,
+    val acknowledged: Boolean = false
 )

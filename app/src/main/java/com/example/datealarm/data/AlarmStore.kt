@@ -40,7 +40,8 @@ class AlarmStore(context: Context) {
                         triggerAtMillis = obj.getLong("triggerAtMillis"),
                         source = obj.optString("source", "手动创建"),
                         enabled = obj.optBoolean("enabled", true),
-                        deletedAtMillis = deletedAt
+                        deletedAtMillis = deletedAt,
+                        acknowledged = obj.optBoolean("acknowledged", false)
                     )
                 )
             }
@@ -87,6 +88,20 @@ class AlarmStore(context: Context) {
         return restored
     }
 
+    fun toggleAcknowledged(id: Int): Boolean {
+        var newState = false
+        val updated = getAllRaw().map { item ->
+            if (item.id == id) {
+                newState = !item.acknowledged
+                item.copy(acknowledged = newState)
+            } else {
+                item
+            }
+        }
+        save(updated)
+        return newState
+    }
+
     fun deletePermanently(id: Int) {
         save(getAllRaw().filterNot { it.id == id })
     }
@@ -105,6 +120,7 @@ class AlarmStore(context: Context) {
                     put("triggerAtMillis", item.triggerAtMillis)
                     put("source", item.source)
                     put("enabled", item.enabled)
+                    put("acknowledged", item.acknowledged)
                     if (item.deletedAtMillis != null) {
                         put("deletedAtMillis", item.deletedAtMillis)
                     } else {

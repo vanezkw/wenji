@@ -13,11 +13,14 @@ import android.widget.Toast
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +78,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,6 +115,8 @@ class MainActivity : ComponentActivity() {
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
     private var pendingDeleteAlarm by mutableStateOf<DateAlarm?>(null)
     private var showEmptyTrashDialog by mutableStateOf(false)
+    private var showExitConfirmDialog by mutableStateOf(false)
+    private var lastBackPressMillis = 0L
 
     private var titleState by mutableStateOf("")
     private var dateTimeState by mutableStateOf(LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0))
@@ -270,6 +277,21 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AppRoot() {
         val missingCount = permissionStatus.missingCount
+
+        // 防误触返回退出：非首页先切回首页；首页首次返回提示，2秒内连续第二次返回弹确认框
+        BackHandler(enabled = !showAddSheet && detailAlarm == null && pendingDeleteAlarm == null && !showEmptyTrashDialog) {
+            if (selectedTab != 0) {
+                selectedTab = 0
+            } else {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMillis <= 2000L) {
+                    showExitConfirmDialog = true
+                } else {
+                    lastBackPressMillis = now
+                    Toast.makeText(this@MainActivity, "再滑一次返回可退出闻记", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -474,6 +496,28 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+
+        // 连续两次返回退出确认弹窗
+        if (showExitConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirmDialog = false },
+                title = { Text("关闭闻记？") },
+                text = { Text("关闭后已设置的日期闹钟仍会在后台按时提醒。") },
+                confirmButton = {
+                    Button(onClick = {
+                        showExitConfirmDialog = false
+                        finish()
+                    }) {
+                        Text("退出应用")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirmDialog = false }) {
+                        Text("再留一会")
+                    }
+                }
+            )
+        }
     }
 
     private fun restoreAlarm(alarm: DateAlarm) {
@@ -648,7 +692,7 @@ class MainActivity : ComponentActivity() {
                 if (todayExpired.isNotEmpty()) {
                     item {
                         Text(
-                            text = "今天已过期 (${todayExpired.size}) · 重点核对是否遗漏",
+                            text = "今天已过期 (${todayExpired.size}) · 长按可标已阅变灰",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -659,7 +703,8 @@ class MainActivity : ComponentActivity() {
                             alarm = alarm,
                             isExpired = true,
                             isTrash = false,
-                            highlightTodayExpired = true
+                            highlightTodayExpired = !alarm.acknowledged,
+                            allowLongPressAck = true
                         )
                     }
                 }
@@ -695,13 +740,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun PlayStyleAlarmCard(
         alarm: DateAlarm,
         isExpired: Boolean,
         isTrash: Boolean,
-        highlightTodayExpired: Boolean = false
+        highlightTodayExpired: Boolean = false,
+        allowLongPressAck: Boolean = false
     ) {
+        val haptic = LocalHapticFeedback.current
         val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
             .atZone(ZoneId.systemDefault())
             .toLocalDateTime()
@@ -719,7 +767,24 @@ class MainActivity : ComponentActivity() {
         val dateTimeText = "$datePrefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
 
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    onClick = { detailAlarm = alarm },
+                    onLongClick = {
+                        if (allowLongPressAck) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val ack = store.toggleAcknowledged(alarm.id)
+                            refreshAlarms()
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (ack) "已标为已阅" else "已恢复高亮提醒",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
                 containerColor = if (highlightTodayExpired) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -729,8 +794,7 @@ class MainActivity : ComponentActivity() {
                 width = 1.dp,
                 color = if (highlightTodayExpired) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.outline
-            ),
-            onClick = { detailAlarm = alarm }
+            )
         ) {
             Column(
                 modifier = Modifier
