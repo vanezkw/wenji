@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.widget.NumberPicker
 import android.widget.Toast
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +60,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -615,12 +617,6 @@ class MainActivity : ComponentActivity() {
         }
         val dateTimeText = "$datePrefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
 
-        val remainDaysText = alarm.deletedAtMillis?.let { deletedAt ->
-            val leftMs = (AlarmStore.TRASH_RETENTION_MILLIS - (System.currentTimeMillis() - deletedAt)).coerceAtLeast(0L)
-            val days = ceil(leftMs / (24.0 * 60 * 60 * 1000)).toInt().coerceAtLeast(1)
-            "${days}天后清理"
-        }
-
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -634,7 +630,7 @@ class MainActivity : ComponentActivity() {
                     .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 顶部通栏：左侧日期时间 + 来源标签，最右侧紧凑删除按钮
+                // 顶部通栏：左侧日期时间 + 来源标签，最右侧紧凑操作图标（回收站为恢复+彻底删除，其余为删除）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -663,23 +659,32 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        if (isTrash && remainDaysText != null) {
-                            Text(
-                                text = remainDaysText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
                     }
 
-                    if (!isTrash) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (isTrash) {
+                            IconButton(
+                                onClick = { restoreAlarm(alarm) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "恢复",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { pendingDeleteAlarm = alarm },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
-                                contentDescription = "删除",
+                                contentDescription = if (isTrash) "彻底删除" else "删除",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -700,35 +705,6 @@ class MainActivity : ComponentActivity() {
                         .fillMaxWidth()
                         .padding(end = 8.dp)
                 )
-
-                // 回收站条目：底部独立操作栏
-                if (isTrash) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { pendingDeleteAlarm = alarm }) {
-                            Text("彻底删除", color = MaterialTheme.colorScheme.error)
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        OutlinedButton(
-                            onClick = { restoreAlarm(alarm) },
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("恢复")
-                        }
-                    }
-                }
             }
         }
     }
@@ -751,7 +727,7 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "新建日期强闹钟",
+                    text = "闻记闹钟",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -805,16 +781,29 @@ class MainActivity : ComponentActivity() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "同时写入系统时钟",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "24小时内有效，保存后会跳去系统时钟确认",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
                         checked = syncSystemClockState,
                         onCheckedChange = { syncSystemClockState = it }
-                    )
-                    Text(
-                        text = "同时写入系统时钟闹钟（24小时内有效，保存时会跳到系统时钟确认）",
-                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -922,12 +911,16 @@ class MainActivity : ComponentActivity() {
                         .weight(1.3f)
                         .height(132.dp),
                     factory = { ctx ->
-                        NumberPicker(ctx).apply {
+                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
                             minValue = 0
                             maxValue = daysCount - 1
                             displayedValues = dateLabels
                             wrapSelectorWheel = false
                             descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                textColor = 0xFF1A1A1A.toInt()
+                                textSize = 44f
+                            }
                         }
                     },
                     update = { picker ->
@@ -943,12 +936,16 @@ class MainActivity : ComponentActivity() {
                         .weight(1f)
                         .height(132.dp),
                     factory = { ctx ->
-                        NumberPicker(ctx).apply {
+                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
                             minValue = 0
                             maxValue = 23
                             displayedValues = hourLabels
                             wrapSelectorWheel = true
                             descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                textColor = 0xFF1A1A1A.toInt()
+                                textSize = 44f
+                            }
                         }
                     },
                     update = { picker ->
@@ -963,12 +960,16 @@ class MainActivity : ComponentActivity() {
                         .weight(1f)
                         .height(132.dp),
                     factory = { ctx ->
-                        NumberPicker(ctx).apply {
+                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
                             minValue = 0
                             maxValue = 59
                             displayedValues = minuteLabels
                             wrapSelectorWheel = true
                             descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                textColor = 0xFF1A1A1A.toInt()
+                                textSize = 44f
+                            }
                         }
                     },
                     update = { picker ->
