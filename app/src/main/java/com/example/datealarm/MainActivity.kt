@@ -52,6 +52,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var selectedTab by mutableIntStateOf(0) // 0=闻记, 1=日志, 2=防漏响
     private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已过期, 2=回收站
     private var logDateState by mutableStateOf(LocalDate.now())
+    private var logWeekMode by mutableStateOf(false)
     private var showAddSheet by mutableStateOf(false)
     private var pendingClipboardImport by mutableStateOf(false)
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
@@ -251,9 +253,15 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, "已从剪贴板识别时间与内容", Toast.LENGTH_SHORT).show()
     }
 
+    private fun roundUpTo5Min(dt: LocalDateTime): LocalDateTime {
+        val rem = dt.minute % 5
+        val adjusted = if (rem == 0) dt else dt.plusMinutes((5 - rem).toLong())
+        return adjusted.withSecond(0).withNano(0)
+    }
+
     private fun resetAddForm() {
         titleState = ""
-        dateTimeState = LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0)
+        dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(10))
         sourceState = "手动创建"
         errorHintState = null
     }
@@ -865,6 +873,32 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // 快捷时间选项：10分钟后 / 半小时后 / 1小时后 / 2小时后 / 3小时后
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val quickPresets = listOf(
+                    10L to "10分钟后",
+                    30L to "半小时后",
+                    60L to "1小时后",
+                    120L to "2小时后",
+                    180L to "3小时后"
+                )
+                items(quickPresets) { (mins, label) ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(mins))
+                            errorHintState = null
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+            }
+
             // 极简三列数字滚轮选择器（日期 / 时 / 分），直接滑动选数字，不再弹复杂日历与表盘
             InlineDateTimeWheelPicker(
                 dateTime = dateTimeState,
@@ -943,10 +977,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         val hourLabels = Array(24) { String.format("%02d时", it) }
-        val minuteLabels = Array(60) { String.format("%02d分", it) }
+        val minuteLabels = Array(12) { String.format("%02d分", it * 5) }
         val selectedDayIndex = java.time.temporal.ChronoUnit.DAYS.between(today, dateTime.toLocalDate())
             .toInt()
             .coerceIn(0, daysCount - 1)
+        val selectedMinuteIndex = (dateTime.minute / 5).coerceIn(0, 11)
 
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -1016,7 +1051,7 @@ class MainActivity : ComponentActivity() {
                     factory = { ctx ->
                         NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
                             minValue = 0
-                            maxValue = 59
+                            maxValue = 11
                             displayedValues = minuteLabels
                             wrapSelectorWheel = true
                             descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
@@ -1027,9 +1062,9 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     update = { picker ->
-                        if (picker.value != dateTime.minute) picker.value = dateTime.minute
+                        if (picker.value != selectedMinuteIndex) picker.value = selectedMinuteIndex
                         picker.setOnValueChangedListener { _, _, newVal ->
-                            onDateTimeChange(dateTime.withMinute(newVal))
+                            onDateTimeChange(dateTime.withMinute(newVal * 5))
                         }
                     }
                 )
@@ -1041,40 +1076,59 @@ class MainActivity : ComponentActivity() {
     private fun WorkLogScreen() {
         val today = LocalDate.now()
         val yesterday = today.minusDays(1)
+        val dayBefore = today.minusDays(2)
+        val weekStart = today.with(java.time.DayOfWeek.MONDAY)
         val nowMillis = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+        val weekTimeFmt = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+        val mdFmt = DateTimeFormatter.ofPattern("M月d日")
         val fullDateFmt = DateTimeFormatter.ofPattern("yyyy年M月d日")
 
-        // 筛选所选日期中「已经触发提醒过」的记录（不区分是否完成，按时间正序）
+        // 筛选「今天 / 昨天 / 前天 / 本周 / 指定日期」中已提醒过的记录（按时间正序）
         val dayTriggered = alarmsState
             .filter { alarm ->
-                alarm.triggerAtMillis <= nowMillis &&
-                    Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate() == logDateState
+                if (alarm.triggerAtMillis > nowMillis) return@filter false
+                val d = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate()
+                if (logWeekMode) {
+                    !d.isBefore(weekStart) && !d.isAfter(today)
+                } else {
+                    d == logDateState
+                }
             }
             .sortedBy { it.triggerAtMillis }
 
-        val dateTitle = when (logDateState) {
-            today -> "今天 · ${logDateState.format(DateTimeFormatter.ofPattern("M月d日"))}"
-            yesterday -> "昨天 · ${logDateState.format(DateTimeFormatter.ofPattern("M月d日"))}"
-            else -> logDateState.format(fullDateFmt)
+        val dateTitle = if (logWeekMode) {
+            "本周 · ${weekStart.format(mdFmt)} - ${today.format(mdFmt)}"
+        } else {
+            when (logDateState) {
+                today -> "今天 · ${logDateState.format(mdFmt)}"
+                yesterday -> "昨天 · ${logDateState.format(mdFmt)}"
+                dayBefore -> "前天 · ${logDateState.format(mdFmt)}"
+                else -> logDateState.format(fullDateFmt)
+            }
+        }
+
+        val copyHeader = if (logWeekMode) {
+            "本周工作日志（${weekStart.format(mdFmt)} - ${today.format(mdFmt)}）"
+        } else {
+            "工作日志（${logDateState.format(fullDateFmt)}）"
         }
 
         fun copyDailyLog() {
             if (dayTriggered.isEmpty()) {
-                Toast.makeText(this@MainActivity, "当天暂无已提醒记录可复制", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "暂无提醒记录可复制", Toast.LENGTH_SHORT).show()
                 return
             }
             val lines = buildString {
-                appendLine("工作日志（${logDateState.format(fullDateFmt)}）")
+                appendLine(copyHeader)
                 dayTriggered.forEachIndexed { index, item ->
-                    val t = Instant.ofEpochMilli(item.triggerAtMillis).atZone(zone).toLocalTime().format(timeFmt)
-                    appendLine("${index + 1}. [$t] ${ShareTextParser.convertWeChatEmojis(item.title)}")
+                    appendLine("${index + 1}. ${ShareTextParser.convertWeChatEmojis(item.title)}")
                 }
             }.trimEnd()
             val cm = getSystemService(ClipboardManager::class.java)
             cm?.setPrimaryClip(ClipData.newPlainText("闻记工作日志", lines))
-            Toast.makeText(this@MainActivity, "已复制工作汇报（共 ${dayTriggered.size} 条）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MainActivity, "已复制工作日志（共 ${dayTriggered.size} 条）", Toast.LENGTH_SHORT).show()
         }
 
         LazyColumn(
@@ -1107,7 +1161,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 快捷日期选择：今天 / 昨天 / 选择往期日期（仅限今天及之前）
+            // 快捷日期选择：今天 / 昨天 / 前天 / 本周 / 选择日期（仅限今天及之前）
             item {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -1116,43 +1170,68 @@ class MainActivity : ComponentActivity() {
                 ) {
                     item {
                         FilterChip(
-                            selected = logDateState == today,
-                            onClick = { logDateState = today },
+                            selected = !logWeekMode && logDateState == today,
+                            onClick = {
+                                logWeekMode = false
+                                logDateState = today
+                            },
                             label = { Text("今天") },
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
                     item {
                         FilterChip(
-                            selected = logDateState == yesterday,
-                            onClick = { logDateState = yesterday },
+                            selected = !logWeekMode && logDateState == yesterday,
+                            onClick = {
+                                logWeekMode = false
+                                logDateState = yesterday
+                            },
                             label = { Text("昨天") },
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
                     item {
-                        val isCustom = logDateState != today && logDateState != yesterday
+                        FilterChip(
+                            selected = !logWeekMode && logDateState == dayBefore,
+                            onClick = {
+                                logWeekMode = false
+                                logDateState = dayBefore
+                            },
+                            label = { Text("前天") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = logWeekMode,
+                            onClick = { logWeekMode = true },
+                            label = { Text("本周") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                    item {
+                        val isCustom = !logWeekMode &&
+                            logDateState != today &&
+                            logDateState != yesterday &&
+                            logDateState != dayBefore
                         FilterChip(
                             selected = isCustom,
                             onClick = {
                                 val dialog = DatePickerDialog(
                                     this@MainActivity,
                                     { _, y, m, d ->
+                                        logWeekMode = false
                                         logDateState = LocalDate.of(y, m + 1, d)
                                     },
                                     logDateState.year,
                                     logDateState.monthValue - 1,
                                     logDateState.dayOfMonth
                                 )
-                                // 只能往回选（今天及之前）
                                 dialog.datePicker.maxDate = System.currentTimeMillis()
                                 dialog.show()
                             },
                             label = {
-                                Text(
-                                    if (isCustom) logDateState.format(DateTimeFormatter.ofPattern("M月d日"))
-                                    else "选择日期"
-                                )
+                                Text(if (isCustom) logDateState.format(mdFmt) else "选择日期")
                             },
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -1160,11 +1239,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 精致汇报头卡
+            // 简洁日期汇总头卡（去掉冗余说明文案）
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
@@ -1175,28 +1254,20 @@ class MainActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = dateTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "已触发提醒的事项汇总，可直接用于日报汇报",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = dateTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
                                 text = "${dayTriggered.size} 项",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -1207,85 +1278,77 @@ class MainActivity : ComponentActivity() {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 40.dp, horizontal = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(vertical = 36.dp, horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "这一天暂无已提醒的事项",
+                                text = "暂无提醒记录",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "到点触发过提醒的工作会自动收录在这里，方便下班一键汇总",
-                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
             } else {
-                // 精致编号时间线汇报卡片
+                // 低调克制的汇报文档风卡片：灰色序号 + 正文内容 + 右下角弱化时间
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             dayTriggered.forEachIndexed { index, alarm ->
-                                val t = Instant.ofEpochMilli(alarm.triggerAtMillis)
-                                    .atZone(zone)
-                                    .toLocalTime()
-                                    .format(timeFmt)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.Top
+                                val zdt = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone)
+                                val t = if (logWeekMode) zdt.format(weekTimeFmt) else zdt.toLocalTime().format(timeFmt)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
                                     ) {
                                         Text(
-                                            text = "${index + 1}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Text(
-                                            text = t,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = "${index + 1}.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
                                             text = ShareTextParser.convertWeChatEmojis(alarm.title),
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Text(
+                                            text = t,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                        )
+                                    }
+                                }
+                                if (index < dayTriggered.lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                 }
                             }
                         }
