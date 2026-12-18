@@ -145,11 +145,6 @@ class AlarmRingingActivity : ComponentActivity() {
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.Center
                                 )
-                                Text(
-                                    text = "来源：$sourceState",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
 

@@ -109,7 +109,6 @@ class MainActivity : ComponentActivity() {
     private var titleState by mutableStateOf("")
     private var dateTimeState by mutableStateOf(LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0))
     private var sourceState by mutableStateOf("手动创建")
-    private var syncSystemClockState by mutableStateOf(false)
     private var errorHintState by mutableStateOf<String?>(null)
     private var alarmsState by mutableStateOf<List<DateAlarm>>(emptyList())
     private var trashState by mutableStateOf<List<DateAlarm>>(emptyList())
@@ -799,40 +798,6 @@ class MainActivity : ComponentActivity() {
                 }
             )
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "同时写入系统时钟",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "24小时内有效，保存后会跳去系统时钟确认",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = syncSystemClockState,
-                        onCheckedChange = { syncSystemClockState = it }
-                    )
-                }
-            }
-
             errorHintState?.let { hint ->
                 Text(
                     text = hint,
@@ -873,20 +838,8 @@ class MainActivity : ComponentActivity() {
                     if (AlarmScheduler.schedule(this@MainActivity, alarm)) {
                         store.upsert(alarm)
                         refreshAlarms()
-                        var toastMsg = "已设置日期强闹钟"
-                        if (syncSystemClockState) {
-                            toastMsg = if (SystemClockBridge.isWithin24Hours(dateTimeState)) {
-                                if (SystemClockBridge.syncToSystemClock(this@MainActivity, alarm.title, dateTimeState)) {
-                                    "已设置并同步到系统时钟（杀后台必响）"
-                                } else {
-                                    "已设置日期闹钟"
-                                }
-                            } else {
-                                "已设置远期日期闹钟（由本应用按日期调度）"
-                            }
-                        }
                         onDismiss()
-                        Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "已设置闻记闹钟", Toast.LENGTH_SHORT).show()
                     } else {
                         errorHintState = "设置闹钟失败，请检查权限"
                     }

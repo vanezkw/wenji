@@ -75,7 +75,7 @@ class AlarmAudioService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(
-                if (inCall) "通话中轻提醒（来源：$source）" else "来源：$source · 点击查看全屏提醒"
+                if (inCall) "通话中轻提醒" else "闻记 · 点击查看全屏提醒"
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
