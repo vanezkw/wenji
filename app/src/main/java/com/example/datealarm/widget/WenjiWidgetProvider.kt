@@ -21,6 +21,7 @@ class WenjiWidgetProvider : AppWidgetProvider() {
         const val EXTRA_WIDGET_ACTION = "extra_widget_action"
         const val ACTION_OPEN_ADD = "open_add"
         const val ACTION_OPEN_PASTE = "open_paste"
+        const val ACTION_OPEN_UPCOMING = "open_upcoming"
 
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -42,6 +43,7 @@ class WenjiWidgetProvider : AppWidgetProvider() {
                 context,
                 100,
                 Intent(context, MainActivity::class.java).apply {
+                    putExtra(EXTRA_WIDGET_ACTION, ACTION_OPEN_UPCOMING)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

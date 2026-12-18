@@ -1,6 +1,8 @@
 package com.example.datealarm
 
 import android.Manifest
+import android.app.DatePickerDialog
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
@@ -98,8 +100,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var store: AlarmStore
-    private var selectedTab by mutableIntStateOf(0) // 0=日程, 1=防漏响设置
+    private var selectedTab by mutableIntStateOf(0) // 0=闻记, 1=日志, 2=防漏响
     private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已过期, 2=回收站
+    private var logDateState by mutableStateOf(LocalDate.now())
     private var showAddSheet by mutableStateOf(false)
     private var pendingClipboardImport by mutableStateOf(false)
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
@@ -185,10 +188,17 @@ class MainActivity : ComponentActivity() {
     private fun handleShareIntent(intent: Intent?) {
         if (intent == null) return
 
-        // 处理桌面小组件点击事件（+ 新建 / 粘贴）
+        // 处理桌面小组件点击事件（默认进待提醒 / + 新建 / 粘贴）
         when (intent.getStringExtra(WenjiWidgetProvider.EXTRA_WIDGET_ACTION)) {
+            WenjiWidgetProvider.ACTION_OPEN_UPCOMING -> {
+                selectedTab = 0
+                filterIndex = 0
+                showAddSheet = false
+                return
+            }
             WenjiWidgetProvider.ACTION_OPEN_ADD -> {
                 selectedTab = 0
+                filterIndex = 0
                 resetAddForm()
                 showAddSheet = true
                 return
@@ -268,6 +278,12 @@ class MainActivity : ComponentActivity() {
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Rounded.DateRange, contentDescription = null) },
+                        label = { Text("日志") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
                         icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                         label = {
                             Text(if (missingCount > 0) "防漏响($missingCount)" else "防漏响")
@@ -296,10 +312,10 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (selectedTab == 0) {
-                    HomeAlarmsScreen(missingCount)
-                } else {
-                    PermissionGuideScreen(permissionStatus)
+                when (selectedTab) {
+                    0 -> HomeAlarmsScreen(missingCount)
+                    1 -> WorkLogScreen()
+                    else -> PermissionGuideScreen(permissionStatus)
                 }
             }
         }
@@ -536,7 +552,7 @@ class MainActivity : ComponentActivity() {
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                         ),
-                        onClick = { selectedTab = 1 }
+                        onClick = { selectedTab = 2 }
                     ) {
                         Row(
                             modifier = Modifier
@@ -611,12 +627,60 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            } else if (filterIndex == 1) {
+                val today = LocalDate.now()
+                val zone = ZoneId.systemDefault()
+                val todayExpired = expiredAlarms
+                    .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() == today }
+                    .sortedByDescending { it.triggerAtMillis }
+                val earlierExpired = expiredAlarms
+                    .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() != today }
+                    .sortedByDescending { it.triggerAtMillis }
+
+                if (todayExpired.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "今天已过期 (${todayExpired.size}) · 重点核对是否遗漏",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    items(todayExpired, key = { it.id }) { alarm ->
+                        PlayStyleAlarmCard(
+                            alarm = alarm,
+                            isExpired = true,
+                            isTrash = false,
+                            highlightTodayExpired = true
+                        )
+                    }
+                }
+
+                if (earlierExpired.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "更早以前 (${earlierExpired.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = if (todayExpired.isNotEmpty()) 6.dp else 0.dp)
+                        )
+                    }
+                    items(earlierExpired, key = { it.id }) { alarm ->
+                        PlayStyleAlarmCard(
+                            alarm = alarm,
+                            isExpired = true,
+                            isTrash = false,
+                            highlightTodayExpired = false
+                        )
+                    }
+                }
             } else {
                 items(displayed, key = { it.id }) { alarm ->
                     PlayStyleAlarmCard(
                         alarm = alarm,
                         isExpired = alarm.triggerAtMillis <= nowMillis,
-                        isTrash = filterIndex == 2
+                        isTrash = filterIndex == 2,
+                        highlightTodayExpired = false
                     )
                 }
             }
@@ -624,7 +688,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PlayStyleAlarmCard(alarm: DateAlarm, isExpired: Boolean, isTrash: Boolean) {
+    private fun PlayStyleAlarmCard(
+        alarm: DateAlarm,
+        isExpired: Boolean,
+        isTrash: Boolean,
+        highlightTodayExpired: Boolean = false
+    ) {
         val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
             .atZone(ZoneId.systemDefault())
             .toLocalDateTime()
@@ -644,8 +713,15 @@ class MainActivity : ComponentActivity() {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            colors = CardDefaults.cardColors(
+                containerColor = if (highlightTodayExpired) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surface
+            ),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (highlightTodayExpired) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.outline
+            ),
             onClick = { detailAlarm = alarm }
         ) {
             Column(
@@ -669,8 +745,8 @@ class MainActivity : ComponentActivity() {
                             text = dateTimeText,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isExpired || isTrash) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.primary
+                            color = if ((!isExpired && !isTrash) || highlightTodayExpired) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -721,8 +797,8 @@ class MainActivity : ComponentActivity() {
                     text = ShareTextParser.convertWeChatEmojis(alarm.title),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    color = if (isExpired || isTrash) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
+                    color = if ((!isExpired && !isTrash) || highlightTodayExpired) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -957,6 +1033,264 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+            }
+        }
+    }
+
+    @Composable
+    private fun WorkLogScreen() {
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+        val nowMillis = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+        val fullDateFmt = DateTimeFormatter.ofPattern("yyyy年M月d日")
+
+        // 筛选所选日期中「已经触发提醒过」的记录（不区分是否完成，按时间正序）
+        val dayTriggered = alarmsState
+            .filter { alarm ->
+                alarm.triggerAtMillis <= nowMillis &&
+                    Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate() == logDateState
+            }
+            .sortedBy { it.triggerAtMillis }
+
+        val dateTitle = when (logDateState) {
+            today -> "今天 · ${logDateState.format(DateTimeFormatter.ofPattern("M月d日"))}"
+            yesterday -> "昨天 · ${logDateState.format(DateTimeFormatter.ofPattern("M月d日"))}"
+            else -> logDateState.format(fullDateFmt)
+        }
+
+        fun copyDailyLog() {
+            if (dayTriggered.isEmpty()) {
+                Toast.makeText(this@MainActivity, "当天暂无已提醒记录可复制", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val lines = buildString {
+                appendLine("工作日志（${logDateState.format(fullDateFmt)}）")
+                dayTriggered.forEachIndexed { index, item ->
+                    val t = Instant.ofEpochMilli(item.triggerAtMillis).atZone(zone).toLocalTime().format(timeFmt)
+                    appendLine("${index + 1}. [$t] ${ShareTextParser.convertWeChatEmojis(item.title)}")
+                }
+            }.trimEnd()
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("闻记工作日志", lines))
+            Toast.makeText(this@MainActivity, "已复制工作汇报（共 ${dayTriggered.size} 条）", Toast.LENGTH_SHORT).show()
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "工作日志",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (dayTriggered.isNotEmpty()) {
+                        Button(
+                            onClick = { copyDailyLog() },
+                            shape = RoundedCornerShape(18.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text("一键复制", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
+            // 快捷日期选择：今天 / 昨天 / 选择往期日期（仅限今天及之前）
+            item {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        FilterChip(
+                            selected = logDateState == today,
+                            onClick = { logDateState = today },
+                            label = { Text("今天") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = logDateState == yesterday,
+                            onClick = { logDateState = yesterday },
+                            label = { Text("昨天") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                    item {
+                        val isCustom = logDateState != today && logDateState != yesterday
+                        FilterChip(
+                            selected = isCustom,
+                            onClick = {
+                                val dialog = DatePickerDialog(
+                                    this@MainActivity,
+                                    { _, y, m, d ->
+                                        logDateState = LocalDate.of(y, m + 1, d)
+                                    },
+                                    logDateState.year,
+                                    logDateState.monthValue - 1,
+                                    logDateState.dayOfMonth
+                                )
+                                // 只能往回选（今天及之前）
+                                dialog.datePicker.maxDate = System.currentTimeMillis()
+                                dialog.show()
+                            },
+                            label = {
+                                Text(
+                                    if (isCustom) logDateState.format(DateTimeFormatter.ofPattern("M月d日"))
+                                    else "选择日期"
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+            }
+
+            // 精致汇报头卡
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = dateTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "已触发提醒的事项汇总，可直接用于日报汇报",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "${dayTriggered.size} 项",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (dayTriggered.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp, horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "这一天暂无已提醒的事项",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "到点触发过提醒的工作会自动收录在这里，方便下班一键汇总",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 精致编号时间线汇报卡片
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            dayTriggered.forEachIndexed { index, alarm ->
+                                val t = Instant.ofEpochMilli(alarm.triggerAtMillis)
+                                    .atZone(zone)
+                                    .toLocalTime()
+                                    .format(timeFmt)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${index + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = t,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = ShareTextParser.convertWeChatEmojis(alarm.title),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
