@@ -277,13 +277,13 @@ class MainActivity : ComponentActivity() {
     private fun AppRoot() {
         val missingCount = permissionStatus.missingCount
 
-        // 防误触返回退出：非首页先切回首页；首页首次返回 Toast 提示「再按一次退出」，3 秒内再按一次直接退出
+        // 防误触返回退出：非首页先切回首页；首页首次返回 Toast 提示「再按一次退出」，1 秒内再按一次直接退出
         BackHandler(enabled = !showAddSheet && detailAlarm == null && pendingDeleteAlarm == null && !showEmptyTrashDialog) {
             if (selectedTab != 0) {
                 selectedTab = 0
             } else {
                 val now = System.currentTimeMillis()
-                if (now - lastBackPressMillis <= 3000L) {
+                if (now - lastBackPressMillis <= 1000L) {
                     finish()
                 } else {
                     lastBackPressMillis = now
