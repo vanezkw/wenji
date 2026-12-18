@@ -873,29 +873,36 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 快捷时间选项：10分钟后 / 半小时后 / 1小时后 / 2小时后 / 3小时后
-            LazyRow(
+            // 快捷时间选项：4 项单行铺满，无需横向滑动（10分钟后 / 半小时后 / 1小时后 / 2小时后）
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val quickPresets = listOf(
-                    10L to "10分钟后",
-                    30L to "半小时后",
-                    60L to "1小时后",
-                    120L to "2小时后",
-                    180L to "3小时后"
+                    10L to "10分钟",
+                    30L to "半小时",
+                    60L to "1小时",
+                    120L to "2小时"
                 )
-                items(quickPresets) { (mins, label) ->
-                    FilterChip(
-                        selected = false,
+                quickPresets.forEach { (mins, label) ->
+                    OutlinedButton(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         onClick = {
                             dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(mins))
                             errorHintState = null
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        shape = RoundedCornerShape(10.dp)
-                    )
+                        }
+                    ) {
+                        Text(
+                            text = "${label}后",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
