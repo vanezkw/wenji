@@ -332,12 +332,26 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    /** 清理微信聊天记录 txt 里的分隔线与多余空行，让 100 字符上限尽量保留有效正文 */
+    /**
+     * 清理微信合并转发 txt 的元数据行（分隔线、以点开头的发件人昵称行、独立的消息日期时间行），
+     * 仅保留纯消息正文（正文里提到的日期不会被误删），再由 100 字符上限截取。
+     */
     private fun cleanWeChatChatTranscript(raw: String): String {
-        val dividerRegex = Regex("^[—\\-=*_]{3,}.*[—\\-=*_]{3,}$")
+        val dividerRegex = Regex("^[—\\-=*_]{3,}.*$")
+        // 以点/圆点开头的发件人昵称行（如 "· 张三" / "• 李四" / ". 王五"）
+        val senderLineRegex = Regex("^[·•・●▪.]\\s*\\S.*$")
+        // 整行仅为消息发送日期/时间的元数据行（如 "2026-12-19 16:30:12"、"2026/12/19 16:30"、"12-19 16:30"）
+        val timestampLineRegex = Regex(
+            "^(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?(\\s+\\d{1,2}:\\d{2}(:\\d{2})?)?|\\d{1,2}[-/.月]\\d{1,2}日?\\s+\\d{1,2}:\\d{2}(:\\d{2})?)$"
+        )
         return raw.lineSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !dividerRegex.matches(it) }
+            .filter { line ->
+                line.isNotEmpty() &&
+                    !dividerRegex.matches(line) &&
+                    !senderLineRegex.matches(line) &&
+                    !timestampLineRegex.matches(line)
+            }
             .joinToString("\n")
     }
 
