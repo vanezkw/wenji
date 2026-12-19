@@ -76,6 +76,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -473,19 +474,27 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 长文本完整详情弹窗
+        // 长文本完整详情弹窗（待提醒支持仅修改内容，不可修改时间）
         detailAlarm?.let { alarm ->
             val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
                 .atZone(ZoneId.systemDefault())
                 .toLocalDateTime()
             val formatted = dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
             val inTrash = alarm.deletedAtMillis != null
+            val isUpcoming = !inTrash && alarm.triggerAtMillis > System.currentTimeMillis()
+            var isEditing by remember(alarm.id) { mutableStateOf(false) }
+            var editText by remember(alarm.id) { mutableStateOf(alarm.title) }
+            var editError by remember(alarm.id) { mutableStateOf<String?>(null) }
 
             AlertDialog(
                 onDismissRequest = { detailAlarm = null },
                 title = {
                     Text(
-                        text = if (inTrash) "回收站提醒详情" else "提醒详情",
+                        text = when {
+                            isEditing -> "修改提醒内容"
+                            inTrash -> "回收站提醒详情"
+                            else -> "提醒详情"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -498,30 +507,93 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "$formatted · 来源：${alarm.source}",
+                            text = if (isEditing) {
+                                "$formatted（时间不可修改）"
+                            } else {
+                                "$formatted · 来源：${alarm.source}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = ShareTextParser.convertWeChatEmojis(alarm.title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(14.dp)
+                        if (isEditing) {
+                            OutlinedTextField(
+                                value = editText,
+                                onValueChange = {
+                                    editText = it
+                                    editError = null
+                                },
+                                label = { Text("提醒内容") },
+                                minLines = 3,
+                                maxLines = 6,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
+                            editError?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = ShareTextParser.convertWeChatEmojis(alarm.title),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
                         }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { detailAlarm = null }) {
-                        Text("关闭")
+                    if (isEditing) {
+                        Button(onClick = {
+                            val trimmed = editText.trim()
+                            if (trimmed.isEmpty()) {
+                                editError = "提醒内容不能为空"
+                                return@Button
+                            }
+                            val updated = alarm.copy(title = trimmed)
+                            store.upsert(updated)
+                            if (updated.triggerAtMillis > System.currentTimeMillis()) {
+                                AlarmScheduler.schedule(this@MainActivity, updated)
+                            }
+                            refreshAlarms()
+                            detailAlarm = null
+                            Toast.makeText(this@MainActivity, "已更新提醒内容", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text("保存")
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (isUpcoming) {
+                                TextButton(onClick = {
+                                    editText = alarm.title
+                                    editError = null
+                                    isEditing = true
+                                }) {
+                                    Text("修改")
+                                }
+                            }
+                            TextButton(onClick = { detailAlarm = null }) {
+                                Text("关闭")
+                            }
+                        }
                     }
                 },
                 dismissButton = {
-                    if (inTrash) {
+                    if (isEditing) {
+                        TextButton(onClick = {
+                            editText = alarm.title
+                            editError = null
+                            isEditing = false
+                        }) { Text("取消") }
+                    } else if (inTrash) {
                         TextButton(onClick = {
                             restoreAlarm(alarm)
                             detailAlarm = null
@@ -1108,17 +1180,29 @@ class MainActivity : ComponentActivity() {
                         return@Button
                     }
 
-                    val alarm = DateAlarm(
-                        id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
-                        title = cleanTitle,
-                        triggerAtMillis = triggerMillis,
-                        source = sourceState
-                    )
+                    val now = System.currentTimeMillis()
+                    val targetMinute = triggerMillis / 60_000L
+                    val existingSameTime = store.getAll().find {
+                        it.triggerAtMillis > now && it.triggerAtMillis / 60_000L == targetMinute
+                    }
+
+                    val alarm = if (existingSameTime != null) {
+                        existingSameTime.copy(title = "${existingSameTime.title}\n$cleanTitle")
+                    } else {
+                        DateAlarm(
+                            id = (now % Int.MAX_VALUE).toInt(),
+                            title = cleanTitle,
+                            triggerAtMillis = triggerMillis,
+                            source = sourceState
+                        )
+                    }
+
                     if (AlarmScheduler.schedule(this@MainActivity, alarm)) {
                         store.upsert(alarm)
                         refreshAlarms()
                         onDismiss()
-                        Toast.makeText(this@MainActivity, "已设置闻记闹钟", Toast.LENGTH_SHORT).show()
+                        val msg = if (existingSameTime != null) "已合并到同一时间的提醒中" else "已设置闻记闹钟"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     } else {
                         errorHintState = "设置闹钟失败，请检查权限"
                     }
