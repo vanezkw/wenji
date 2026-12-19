@@ -102,11 +102,14 @@ import com.example.datealarm.ui.theme.GooglePlayTheme
 import com.example.datealarm.util.PermissionStatus
 import com.example.datealarm.util.VendorSettingsHelper
 import com.example.datealarm.widget.WenjiWidgetProvider
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.zip.ZipInputStream
 import kotlin.math.ceil
 
 class MainActivity : ComponentActivity() {
@@ -237,7 +240,7 @@ class MainActivity : ComponentActivity() {
                 if (!text.isNullOrBlank()) {
                     text
                 } else {
-                    getUriExtra(intent, Intent.EXTRA_STREAM)?.let { resolveDisplayName(it) }
+                    getUriExtra(intent, Intent.EXTRA_STREAM)?.let { extractSharedUriContent(it) }
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -248,9 +251,9 @@ class MainActivity : ComponentActivity() {
                     textList
                 } else {
                     getUriListExtra(intent, Intent.EXTRA_STREAM)
-                        ?.mapNotNull { resolveDisplayName(it) }
+                        ?.mapNotNull { extractSharedUriContent(it) }
                         ?.takeIf { it.isNotEmpty() }
-                        ?.joinToString("、")
+                        ?.joinToString("\n")
                 }
             }
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
@@ -285,6 +288,77 @@ class MainActivity : ComponentActivity() {
             intent.getParcelableArrayListExtra(key, Uri::class.java)
         } else {
             intent.getParcelableArrayListExtra(key)
+        }
+    }
+
+    private fun extractSharedUriContent(uri: Uri): String? {
+        val displayName = resolveDisplayName(uri)
+        val mime = runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty()
+        val isZip = displayName?.endsWith(".zip", ignoreCase = true) == true ||
+            mime.contains("zip", ignoreCase = true)
+        val isTxt = displayName?.endsWith(".txt", ignoreCase = true) == true ||
+            mime.equals("text/plain", ignoreCase = true)
+
+        if (isZip) {
+            val extracted = extractTxtFromZip(uri)
+            if (!extracted.isNullOrBlank()) return extracted
+        } else if (isTxt) {
+            val extracted = readSmallTextStream(uri)
+            if (!extracted.isNullOrBlank()) return extracted
+        }
+        return displayName
+    }
+
+    private fun extractTxtFromZip(uri: Uri): String? {
+        return runCatching {
+            val parts = mutableListOf<String>()
+            contentResolver.openInputStream(uri)?.use { raw ->
+                ZipInputStream(raw).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name.endsWith(".txt", ignoreCase = true)) {
+                            val bytes = readBoundedBytes(zis, maxBytes = 64 * 1024)
+                            val decoded = decodeTextBytes(bytes).trim()
+                            if (decoded.isNotEmpty()) {
+                                parts.add(decoded)
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+            parts.joinToString("\n").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun readSmallTextStream(uri: Uri): String? {
+        return runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                decodeTextBytes(readBoundedBytes(input, maxBytes = 64 * 1024)).trim()
+            }?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val n = input.read(buf, 0, minOf(buf.size, remaining))
+            if (n <= 0) break
+            out.write(buf, 0, n)
+            remaining -= n
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeTextBytes(bytes: ByteArray): String {
+        val utf8 = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+        return if (utf8.contains('\uFFFD')) {
+            runCatching { String(bytes, Charset.forName("GB18030")) }.getOrDefault(utf8)
+        } else {
+            utf8
         }
     }
 
