@@ -26,10 +26,10 @@ class WenjiWidgetProvider : AppWidgetProvider() {
         const val ACTION_OPEN_PASTE = "open_paste"
         const val ACTION_OPEN_UPCOMING = "open_upcoming"
 
-        // 顶部栏 + 上下内边距 + 安全余量（dp）
-        private const val CHROME_HEIGHT_DP = 60
-        // 每条待提醒固定行高（28dp 卡片 + 4dp 间距）
-        private const val ROW_HEIGHT_DP = 32
+        // 顶部栏 + 上下内边距（12+6+26+8 = 52dp）
+        private const val CHROME_HEIGHT_DP = 52
+        // 每条待提醒固定行高（34dp 卡片 + 6dp 间距）
+        private const val ROW_HEIGHT_DP = 40
 
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
