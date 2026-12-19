@@ -97,6 +97,12 @@
                 android:resource="@xml/wenji_widget_info" />
         </receiver>
 
+        <!-- 桌面小组件动态列表服务 -->
+        <service
+            android:name=".widget.WenjiWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <!-- 持续响铃与震动前台服务 -->
         <service
             android:name=".alarm.AlarmAudioService"
