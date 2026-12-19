@@ -318,7 +318,7 @@ class MainActivity : ComponentActivity() {
                     while (entry != null) {
                         if (!entry.isDirectory && entry.name.endsWith(".txt", ignoreCase = true)) {
                             val bytes = readBoundedBytes(zis, maxBytes = 64 * 1024)
-                            val decoded = decodeTextBytes(bytes).trim()
+                            val decoded = cleanWeChatChatTranscript(decodeTextBytes(bytes))
                             if (decoded.isNotEmpty()) {
                                 parts.add(decoded)
                             }
@@ -330,6 +330,15 @@ class MainActivity : ComponentActivity() {
             }
             parts.joinToString("\n").takeIf { it.isNotBlank() }
         }.getOrNull()
+    }
+
+    /** 清理微信聊天记录 txt 里的分隔线与多余空行，让 100 字符上限尽量保留有效正文 */
+    private fun cleanWeChatChatTranscript(raw: String): String {
+        val dividerRegex = Regex("^[—\\-=*_]{3,}.*[—\\-=*_]{3,}$")
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !dividerRegex.matches(it) }
+            .joinToString("\n")
     }
 
     private fun readSmallTextStream(uri: Uri): String? {
