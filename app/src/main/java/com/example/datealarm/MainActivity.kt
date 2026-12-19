@@ -5,8 +5,10 @@ import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.ContextThemeWrapper
 import android.widget.NumberPicker
 import android.widget.Toast
@@ -229,18 +231,76 @@ class MainActivity : ComponentActivity() {
         }
 
         val incomingText = when (intent.action) {
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-                ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-            Intent.ACTION_SEND_MULTIPLE -> intent.getStringArrayListExtra(Intent.EXTRA_TEXT)
-                ?.joinToString("\n")
-                ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                if (!text.isNullOrBlank()) {
+                    text
+                } else {
+                    getUriExtra(intent, Intent.EXTRA_STREAM)?.let { resolveDisplayName(it) }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val textList = intent.getStringArrayListExtra(Intent.EXTRA_TEXT)
+                    ?.filter { it.isNotBlank() }
+                    ?.joinToString("\n")
+                if (!textList.isNullOrBlank()) {
+                    textList
+                } else {
+                    getUriListExtra(intent, Intent.EXTRA_STREAM)
+                        ?.mapNotNull { resolveDisplayName(it) }
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString("、")
+                }
+            }
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             else -> null
         } ?: return
 
-        applyParsedText(incomingText, "外部分享")
+        val refHost = referrer?.host.orEmpty()
+        val streamAuth = getUriExtra(intent, Intent.EXTRA_STREAM)?.authority.orEmpty()
+        val detectedSource = when {
+            refHost.contains("tencent.mm", ignoreCase = true) || streamAuth.contains("tencent.mm", ignoreCase = true) -> "微信"
+            refHost.contains("wework", ignoreCase = true) || streamAuth.contains("wework", ignoreCase = true) -> "企业微信"
+            else -> "外部分享"
+        }
+
+        applyParsedText(incomingText, detectedSource)
         selectedTab = 0
         showAddSheet = true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getUriExtra(intent: Intent, key: String): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(key, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(key)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getUriListExtra(intent: Intent, key: String): ArrayList<Uri>? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(key, Uri::class.java)
+        } else {
+            intent.getParcelableArrayListExtra(key)
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)?.trim()
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     }
 
     private fun applyParsedText(rawText: String, sourceLabel: String) {
