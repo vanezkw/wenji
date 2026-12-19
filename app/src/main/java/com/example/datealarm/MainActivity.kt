@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -71,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,10 +82,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.example.datealarm.alarm.AlarmAudioService
 import com.example.datealarm.alarm.AlarmScheduler
 import com.example.datealarm.alarm.SystemClockBridge
@@ -447,10 +452,20 @@ class MainActivity : ComponentActivity() {
                     showAddSheet = false
                     resetAddForm()
                 },
+                modifier = Modifier.statusBarsPadding(),
                 sheetState = sheetState,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
+                val sheetView = LocalView.current
+                SideEffect {
+                    (sheetView.parent as? DialogWindowProvider)?.window?.let { dialogWindow ->
+                        WindowCompat.getInsetsController(dialogWindow, sheetView).apply {
+                            isAppearanceLightStatusBars = true
+                            isAppearanceLightNavigationBars = true
+                        }
+                    }
+                }
                 AddAlarmSheetContent(onDismiss = {
                     showAddSheet = false
                     resetAddForm()
@@ -956,6 +971,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
