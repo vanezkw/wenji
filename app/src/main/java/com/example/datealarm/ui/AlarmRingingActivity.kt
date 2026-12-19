@@ -2,11 +2,13 @@ package com.example.datealarm.ui
 
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -57,12 +59,22 @@ class AlarmRingingActivity : ComponentActivity() {
     private var alarmIdState by mutableIntStateOf(0)
     private var titleState by mutableStateOf("日程强提醒")
     private var sourceState by mutableStateOf("闻记")
+    private var snoozeCountState by mutableIntStateOf(0)
     private var timeTextState by mutableStateOf("")
     private var dateTextState by mutableStateOf("")
 
+    private val stopListener: () -> Unit = {
+        runOnUiThread {
+            if (!isFinishing) finish()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -77,10 +89,14 @@ class AlarmRingingActivity : ComponentActivity() {
             )
         }
 
+        AlarmAudioService.onRingingStopped = stopListener
         applyAlarmIntent(intent)
 
         setContent {
             GooglePlayTheme(darkTheme = false) {
+                val canSnooze = snoozeCountState < AlarmScheduler.MAX_SNOOZE_COUNT
+                val remainingSnoozes = (AlarmScheduler.MAX_SNOOZE_COUNT - snoozeCountState).coerceAtLeast(0)
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -119,7 +135,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "$dateTextState · 日期强提醒",
+                                text = "$dateTextState · 闻记强提醒",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -152,26 +168,35 @@ class AlarmRingingActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "正在忙？稍后再次提醒",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
+                            if (canSnooze) {
+                                Text(
+                                    text = "正在忙？稍后再次提醒（还可延迟 $remainingSnoozes 次）",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(5 to "5分", 15 to "15分", 30 to "30分", 60 to "1小时").forEach { (mins, label) ->
-                                    FilledTonalButton(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(16.dp),
-                                        onClick = { snoozeMinutes(mins) }
-                                    ) {
-                                        Text(label, maxLines = 1)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(5 to "5分", 15 to "15分", 30 to "30分", 60 to "1小时").forEach { (mins, label) ->
+                                        FilledTonalButton(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(16.dp),
+                                            onClick = { snoozeMinutes(mins) }
+                                        ) {
+                                            Text(label, maxLines = 1)
+                                        }
                                     }
                                 }
+                            } else {
+                                Text(
+                                    text = "已达最大延迟次数（${AlarmScheduler.MAX_SNOOZE_COUNT}次），本次无法再次延迟",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(4.dp))
@@ -195,6 +220,13 @@ class AlarmRingingActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (AlarmAudioService.onRingingStopped === stopListener) {
+            AlarmAudioService.onRingingStopped = null
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -211,23 +243,42 @@ class AlarmRingingActivity : ComponentActivity() {
         titleState = ShareTextParser.convertWeChatEmojis(rawTitle)
         sourceState = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_SOURCE)?.takeIf { it.isNotBlank() }
             ?: stored?.source
-            ?: "日期闹钟"
+            ?: "闻记"
+        snoozeCountState = if (intent?.hasExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT) == true) {
+            intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
+        } else {
+            stored?.snoozeCount ?: 0
+        }
         timeTextState = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         dateTextState = LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日"))
     }
 
     private fun snoozeMinutes(minutes: Int) {
+        if (snoozeCountState >= AlarmScheduler.MAX_SNOOZE_COUNT) {
+            Toast.makeText(
+                this,
+                "已达最大延迟次数（${AlarmScheduler.MAX_SNOOZE_COUNT}次），无法再延迟",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val nextCount = snoozeCountState + 1
         stopAlarmService()
         val snoozeAlarm = DateAlarm(
             id = alarmIdState,
             title = titleState,
             triggerAtMillis = System.currentTimeMillis() + minutes * 60_000L,
-            source = sourceState
+            source = sourceState,
+            snoozeCount = nextCount
         )
         AlarmStore(this).upsert(snoozeAlarm)
         AlarmScheduler.schedule(this, snoozeAlarm)
         WenjiWidgetProvider.updateAll(this)
-        Toast.makeText(this, "已延后 ${minutes} 分钟后再次提醒", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            "已延迟 $minutes 分钟（第 $nextCount/${AlarmScheduler.MAX_SNOOZE_COUNT} 次）",
+            Toast.LENGTH_SHORT
+        ).show()
         finish()
     }
 

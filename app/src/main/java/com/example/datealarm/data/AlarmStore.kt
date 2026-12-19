@@ -41,7 +41,8 @@ class AlarmStore(context: Context) {
                         source = obj.optString("source", "手动创建"),
                         enabled = obj.optBoolean("enabled", true),
                         deletedAtMillis = deletedAt,
-                        acknowledged = obj.optBoolean("acknowledged", false)
+                        acknowledged = obj.optBoolean("acknowledged", false),
+                        snoozeCount = obj.optInt("snoozeCount", 0)
                     )
                 )
             }
@@ -77,7 +78,7 @@ class AlarmStore(context: Context) {
         var restored: DateAlarm? = null
         val updated = getAllRaw().map { item ->
             if (item.id == id) {
-                val next = item.copy(deletedAtMillis = null, enabled = true)
+                val next = item.copy(deletedAtMillis = null, enabled = true, snoozeCount = 0)
                 restored = next
                 next
             } else {
@@ -121,6 +122,7 @@ class AlarmStore(context: Context) {
                     put("source", item.source)
                     put("enabled", item.enabled)
                     put("acknowledged", item.acknowledged)
+                    put("snoozeCount", item.snoozeCount)
                     if (item.deletedAtMillis != null) {
                         put("deletedAtMillis", item.deletedAtMillis)
                     } else {

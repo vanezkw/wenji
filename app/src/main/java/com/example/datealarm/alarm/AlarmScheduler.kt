@@ -12,6 +12,8 @@ object AlarmScheduler {
     const val EXTRA_ALARM_ID = "extra_alarm_id"
     const val EXTRA_ALARM_TITLE = "extra_alarm_title"
     const val EXTRA_ALARM_SOURCE = "extra_alarm_source"
+    const val EXTRA_SNOOZE_COUNT = "extra_snooze_count"
+    const val MAX_SNOOZE_COUNT = 3
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -31,6 +33,7 @@ object AlarmScheduler {
             putExtra(EXTRA_ALARM_ID, alarm.id)
             putExtra(EXTRA_ALARM_TITLE, alarm.title)
             putExtra(EXTRA_ALARM_SOURCE, alarm.source)
+            putExtra(EXTRA_SNOOZE_COUNT, alarm.snoozeCount)
         }
         // 直接通过 getForegroundService 拉起响铃前台服务，省去 BroadcastReceiver 中转，降低国产 ROM 拦截概率
         val pendingIntent = PendingIntent.getForegroundService(

@@ -84,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.datealarm.alarm.AlarmAudioService
 import com.example.datealarm.alarm.AlarmScheduler
 import com.example.datealarm.alarm.SystemClockBridge
 import com.example.datealarm.data.AlarmStore
@@ -336,15 +337,104 @@ class MainActivity : ComponentActivity() {
                 }
             }
         ) { innerPadding ->
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (selectedTab) {
-                    0 -> HomeAlarmsScreen(missingCount)
-                    1 -> WorkLogScreen()
-                    else -> PermissionGuideScreen(permissionStatus)
+                AlarmAudioService.activeRingingState?.let { ringing ->
+                    val canSnooze = ringing.snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "正在响铃：${ringing.title}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                            ) {
+                                if (canSnooze) {
+                                    Surface(
+                                        onClick = {
+                                            startService(Intent(this@MainActivity, AlarmAudioService::class.java).apply {
+                                                action = AlarmAudioService.ACTION_SNOOZE_5M
+                                                putExtra(AlarmScheduler.EXTRA_ALARM_ID, ringing.alarmId)
+                                                putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, ringing.title)
+                                                putExtra(AlarmScheduler.EXTRA_ALARM_SOURCE, ringing.source)
+                                                putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, ringing.snoozeCount)
+                                            })
+                                            refreshAlarms()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = "延迟5分钟 (${ringing.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        startService(Intent(this@MainActivity, AlarmAudioService::class.java).apply {
+                                            action = AlarmAudioService.ACTION_STOP
+                                        })
+                                        refreshAlarms()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                ) {
+                                    Text(
+                                        text = "关闭闹钟",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    when (selectedTab) {
+                        0 -> HomeAlarmsScreen(missingCount)
+                        1 -> WorkLogScreen()
+                        else -> PermissionGuideScreen(permissionStatus)
+                    }
                 }
             }
         }

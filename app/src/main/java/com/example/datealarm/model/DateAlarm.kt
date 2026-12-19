@@ -7,5 +7,6 @@ data class DateAlarm(
     val source: String = "手动创建",
     val enabled: Boolean = true,
     val deletedAtMillis: Long? = null,
-    val acknowledged: Boolean = false
+    val acknowledged: Boolean = false,
+    val snoozeCount: Int = 0
 )

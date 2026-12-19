@@ -1,5 +1,6 @@
 package com.example.datealarm.alarm
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,78 +17,112 @@ import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
+import com.example.datealarm.data.AlarmStore
+import com.example.datealarm.model.DateAlarm
 import com.example.datealarm.parser.ShareTextParser
 import com.example.datealarm.ui.AlarmRingingActivity
+import com.example.datealarm.widget.WenjiWidgetProvider
+
+data class RingingState(
+    val alarmId: Int,
+    val title: String,
+    val source: String,
+    val snoozeCount: Int
+)
 
 class AlarmAudioService : Service() {
     companion object {
-        const val CHANNEL_ID = "strong_date_alarm_channel"
+        const val CHANNEL_ID = "strong_date_alarm_channel_v2"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.example.datealarm.ACTION_STOP"
+        const val ACTION_SNOOZE_5M = "com.example.datealarm.ACTION_SNOOZE_5M"
+        const val ACTION_REPOST_NOTIFICATION = "com.example.datealarm.ACTION_REPOST_NOTIFICATION"
+
+        var activeRingingState by mutableStateOf<RingingState?>(null)
+            private set
+
+        @Volatile
+        var onRingingStopped: (() -> Unit)? = null
     }
 
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var isRinging = false
+    private var currentInCall = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopRingingAndFinish()
+                return START_NOT_STICKY
+            }
+
+            ACTION_SNOOZE_5M -> {
+                handleSnoozeFiveMinutes(intent)
+                return START_NOT_STICKY
+            }
+
+            ACTION_REPOST_NOTIFICATION -> {
+                // Android 14+ 允许侧滑清除前台通知；只要闹钟仍在响铃，立刻重新挂回通知，避免丢失关闭入口
+                val state = activeRingingState
+                if (isRinging && state != null) {
+                    createChannel()
+                    val notification = buildAlarmNotification(state, currentInCall)
+                    startForeground(NOTIFICATION_ID, notification)
+                } else {
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
         }
 
         val alarmId = intent?.getIntExtra(AlarmScheduler.EXTRA_ALARM_ID, 0) ?: 0
-        val title = ShareTextParser.convertWeChatEmojis(
-            intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE) ?: "日程强提醒"
-        )
-        val source = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_SOURCE) ?: "闻记"
+        val stored = AlarmStore(this).getAll().find { it.id == alarmId }
+        val rawTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE)?.takeIf { it.isNotBlank() }
+            ?: stored?.title
+            ?: "日程强提醒"
+        val title = ShareTextParser.convertWeChatEmojis(rawTitle)
+        val source = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_SOURCE)?.takeIf { it.isNotBlank() }
+            ?: stored?.source
+            ?: "闻记"
+        val snoozeCount = if (intent?.hasExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT) == true) {
+            intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
+        } else {
+            stored?.snoozeCount ?: 0
+        }
 
         audioManager = getSystemService(AudioManager::class.java)
         val inCall = isInPhoneOrVoiceCall()
+        currentInCall = inCall
+        isRinging = true
+
+        val state = RingingState(
+            alarmId = alarmId,
+            title = title,
+            source = source,
+            snoozeCount = snoozeCount
+        )
+        activeRingingState = state
 
         createChannel()
+        val notification = buildAlarmNotification(state, inCall)
+        startForeground(NOTIFICATION_ID, notification)
 
-        val fullScreenIntent = Intent(this, AlarmRingingActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
-            putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, title)
-            putExtra(AlarmScheduler.EXTRA_ALARM_SOURCE, source)
-        }
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            this,
-            alarmId,
-            fullScreenIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = PendingIntent.getService(
-            this,
-            alarmId + 1,
-            Intent(this, AlarmAudioService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(title)
-            .setContentText(
-                if (inCall) "通话中轻提醒" else "闻记 · 点击查看全屏提醒"
-            )
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭闹钟", stopIntent)
-
-        // 通话中不强行弹出全屏覆盖通话界面，只发顶部高优通知 + 轻震动
+        // 非通话中：主动尝试拉起主屏幕全屏闹钟页（锁屏、前台或允许后台弹出时直接弹出；受限时由高优横幅兜底）
         if (!inCall) {
-            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+            runCatching {
+                startActivity(buildFullScreenIntent(state))
+            }
         }
-
-        startForeground(NOTIFICATION_ID, builder.build())
 
         if (inCall) {
             // 通话中：不播放刺耳外放闹钟铃声，只触发轻柔震动提示
@@ -99,6 +134,138 @@ class AlarmAudioService : Service() {
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun handleSnoozeFiveMinutes(intent: Intent) {
+        val current = activeRingingState
+        val alarmId = current?.alarmId ?: intent.getIntExtra(AlarmScheduler.EXTRA_ALARM_ID, 0)
+        val stored = AlarmStore(this).getAll().find { it.id == alarmId }
+        val title = current?.title
+            ?: intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE)?.takeIf { it.isNotBlank() }
+            ?: stored?.title
+            ?: "日程强提醒"
+        val source = current?.source
+            ?: intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_SOURCE)?.takeIf { it.isNotBlank() }
+            ?: stored?.source
+            ?: "闻记"
+        val snoozeCount = current?.snoozeCount
+            ?: intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, stored?.snoozeCount ?: 0)
+
+        if (snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT) {
+            val nextCount = snoozeCount + 1
+            val snoozeAlarm = DateAlarm(
+                id = alarmId,
+                title = title,
+                triggerAtMillis = System.currentTimeMillis() + 5 * 60_000L,
+                source = source,
+                snoozeCount = nextCount
+            )
+            AlarmStore(this).upsert(snoozeAlarm)
+            AlarmScheduler.schedule(this, snoozeAlarm)
+            WenjiWidgetProvider.updateAll(this)
+            Toast.makeText(
+                this,
+                "已延迟 5 分钟（第 $nextCount/${AlarmScheduler.MAX_SNOOZE_COUNT} 次）",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(
+                this,
+                "已达最大延迟次数（${AlarmScheduler.MAX_SNOOZE_COUNT}次），无法再延迟",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        stopRingingAndFinish()
+    }
+
+    private fun stopRingingAndFinish() {
+        isRinging = false
+        activeRingingState = null
+        onRingingStopped?.invoke()
+        WenjiWidgetProvider.updateAll(this)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun buildFullScreenIntent(state: RingingState): Intent {
+        return Intent(this, AlarmRingingActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(AlarmScheduler.EXTRA_ALARM_ID, state.alarmId)
+            putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, state.title)
+            putExtra(AlarmScheduler.EXTRA_ALARM_SOURCE, state.source)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, state.snoozeCount)
+        }
+    }
+
+    private fun buildAlarmNotification(state: RingingState, inCall: Boolean): Notification {
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            this,
+            state.alarmId,
+            buildFullScreenIntent(state),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = PendingIntent.getService(
+            this,
+            state.alarmId + 1,
+            Intent(this, AlarmAudioService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val repostIntent = PendingIntent.getService(
+            this,
+            state.alarmId + 2,
+            Intent(this, AlarmAudioService::class.java).apply { action = ACTION_REPOST_NOTIFICATION },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val canSnooze = state.snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT
+        val remainingSnoozes = (AlarmScheduler.MAX_SNOOZE_COUNT - state.snoozeCount).coerceAtLeast(0)
+        val contentText = when {
+            inCall -> "通话中轻提醒"
+            !canSnooze -> "闻记 · 已达最大延迟次数（${AlarmScheduler.MAX_SNOOZE_COUNT}次），请及时处理"
+            state.snoozeCount > 0 -> "闻记 · 第 ${state.snoozeCount} 次延迟提醒（还可延迟 $remainingSnoozes 次）"
+            else -> "闻记 · 点击查看全屏提醒"
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(state.title)
+            .setContentText(contentText)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(fullScreenPendingIntent)
+            .setDeleteIntent(repostIntent)
+
+        if (canSnooze) {
+            val snoozeIntent = PendingIntent.getService(
+                this,
+                state.alarmId + 3,
+                Intent(this, AlarmAudioService::class.java).apply {
+                    action = ACTION_SNOOZE_5M
+                    putExtra(AlarmScheduler.EXTRA_ALARM_ID, state.alarmId)
+                    putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, state.title)
+                    putExtra(AlarmScheduler.EXTRA_ALARM_SOURCE, state.source)
+                    putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, state.snoozeCount)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_popup_reminder, "延迟5分钟", snoozeIntent)
+        }
+
+        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭闹钟", stopIntent)
+
+        // 通话中不强行弹出全屏覆盖通话界面，只发顶部高优横幅 + 轻震动
+        if (!inCall) {
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
+
+        return builder.build().apply {
+            flags = flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
+        }
     }
 
     private fun isInPhoneOrVoiceCall(): Boolean {
@@ -163,18 +330,22 @@ class AlarmAudioService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "日期强提醒闹钟",
+            "闻记强提醒闹钟",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "用于指定日期闹钟的全屏弹窗强提醒"
+            description = "用于指定日期闹钟的主屏横幅与全屏强提醒"
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
             enableVibration(true)
+            vibrationPattern = longArrayOf(0, 300, 200, 300)
             setSound(null, null)
         }
         manager.createNotificationChannel(channel)
     }
 
     override fun onDestroy() {
+        isRinging = false
+        activeRingingState = null
         mediaPlayer?.stop()
         mediaPlayer?.release()
         mediaPlayer = null
