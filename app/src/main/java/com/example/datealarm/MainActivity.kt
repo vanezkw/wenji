@@ -333,8 +333,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 清理微信合并转发 txt 的元数据行（分隔线、以点开头的发件人昵称行、独立的消息日期时间行），
-     * 仅保留纯消息正文（正文里提到的日期不会被误删），再由 100 字符上限截取。
+     * 清理微信合并转发 txt 的元数据与非文本占位行：
+     * 1. 分隔线、以点开头的发件人昵称行、独立的消息日期时间行
+     * 2. 微信媒体/非文本占位符（如 [图片]、[视频通话]、[语音]、[视频]、[文件]、[动画表情]、[位置]、[链接]、[小程序] 等）
+     * 仅保留纯文本消息正文（正文里提到的日期与微信表情均保留），再由 100 字符上限截取。
      */
     private fun cleanWeChatChatTranscript(raw: String): String {
         val dividerRegex = Regex("^[—\\-=*_]{3,}.*$")
@@ -344,13 +346,18 @@ class MainActivity : ComponentActivity() {
         val timestampLineRegex = Regex(
             "^(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?(\\s+\\d{1,2}:\\d{2}(:\\d{2})?)?|\\d{1,2}[-/.月]\\d{1,2}日?\\s+\\d{1,2}:\\d{2}(:\\d{2})?)$"
         )
+        // 微信非文本媒体/系统消息占位行（中括号 [] 或 【】）
+        val mediaPlaceholderRegex = Regex(
+            "^[\\[【](图片|视频|视频通话|语音|语音通话|动画表情|表情包|文件|位置|名片|个人名片|链接|小程序|音乐|转账|聊天记录|合并转发的聊天记录|视频号|直播|通话|不支持的消息类型|引用消息)[^\\]】]*[\\]】].*$"
+        )
         return raw.lineSequence()
             .map { it.trim() }
             .filter { line ->
                 line.isNotEmpty() &&
                     !dividerRegex.matches(line) &&
                     !senderLineRegex.matches(line) &&
-                    !timestampLineRegex.matches(line)
+                    !timestampLineRegex.matches(line) &&
+                    !mediaPlaceholderRegex.matches(line)
             }
             .joinToString("\n")
     }
