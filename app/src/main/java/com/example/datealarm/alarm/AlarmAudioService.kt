@@ -14,14 +14,18 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.View
+import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
+import com.example.datealarm.R
 import com.example.datealarm.data.AlarmStore
 import com.example.datealarm.model.DateAlarm
 import com.example.datealarm.parser.ShareTextParser
@@ -48,12 +52,16 @@ class AlarmAudioService : Service() {
 
         @Volatile
         var onRingingStopped: (() -> Unit)? = null
+
+        @Volatile
+        var onAlarmsChanged: (() -> Unit)? = null
     }
 
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var isRinging = false
     private var currentInCall = false
 
@@ -114,6 +122,9 @@ class AlarmAudioService : Service() {
         activeRingingState = state
 
         createChannel()
+        if (!inCall) {
+            acquireScreenWakeLock()
+        }
         val notification = buildAlarmNotification(state, inCall)
         startForeground(NOTIFICATION_ID, notification)
 
@@ -163,6 +174,7 @@ class AlarmAudioService : Service() {
             AlarmStore(this).upsert(snoozeAlarm)
             AlarmScheduler.schedule(this, snoozeAlarm)
             WenjiWidgetProvider.updateAll(this)
+            onAlarmsChanged?.invoke()
             Toast.makeText(
                 this,
                 "已延迟 5 分钟（第 $nextCount/${AlarmScheduler.MAX_SNOOZE_COUNT} 次）",
@@ -181,7 +193,9 @@ class AlarmAudioService : Service() {
     private fun stopRingingAndFinish() {
         isRinging = false
         activeRingingState = null
+        releaseWakeLock()
         onRingingStopped?.invoke()
+        onAlarmsChanged?.invoke()
         WenjiWidgetProvider.updateAll(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -222,26 +236,21 @@ class AlarmAudioService : Service() {
         val canSnooze = state.snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT
         val remainingSnoozes = (AlarmScheduler.MAX_SNOOZE_COUNT - state.snoozeCount).coerceAtLeast(0)
         val contentText = when {
-            inCall -> "通话中轻提醒"
+            inCall -> "通话中轻提醒（已自动静音并改用轻柔震动）"
             !canSnooze -> "闻记 · 已达最大延迟次数（${AlarmScheduler.MAX_SNOOZE_COUNT}次），请及时处理"
             state.snoozeCount > 0 -> "闻记 · 第 ${state.snoozeCount} 次延迟提醒（还可延迟 $remainingSnoozes 次）"
             else -> "闻记 · 点击查看全屏提醒"
         }
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(state.title)
-            .setContentText(contentText)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setContentIntent(fullScreenPendingIntent)
-            .setDeleteIntent(repostIntent)
+        val (badgeText, badgeBgRes, badgeTextColor) = when {
+            inCall -> Triple("通话保护", R.drawable.notif_badge_success, 0xFF16A34A.toInt())
+            !canSnooze -> Triple("不可再延迟", R.drawable.notif_badge_danger, 0xFFE53935.toInt())
+            state.snoozeCount > 0 -> Triple("延迟 ${state.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT}", R.drawable.notif_badge_brand, 0xFFC83B0E.toInt())
+            else -> Triple("强提醒", R.drawable.notif_badge_brand, 0xFFC83B0E.toInt())
+        }
 
-        if (canSnooze) {
-            val snoozeIntent = PendingIntent.getService(
+        val snoozeIntent = if (canSnooze) {
+            PendingIntent.getService(
                 this,
                 state.alarmId + 3,
                 Intent(this, AlarmAudioService::class.java).apply {
@@ -253,10 +262,50 @@ class AlarmAudioService : Service() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.ic_popup_reminder, "延迟5分钟", snoozeIntent)
+        } else {
+            null
         }
 
-        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭闹钟", stopIntent)
+        // 折叠态与展开/高优横幅自定义品牌视图（闻记 2.1 Section 06）
+        val compactView = RemoteViews(packageName, R.layout.notification_wenji_alarm_compact).apply {
+            setTextViewText(R.id.notifTitle, state.title)
+            setTextViewText(R.id.notifSubtitle, contentText)
+            setTextViewText(R.id.notifBadge, badgeText)
+            setInt(R.id.notifBadge, "setBackgroundResource", badgeBgRes)
+            setTextColor(R.id.notifBadge, badgeTextColor)
+        }
+
+        val expandedView = RemoteViews(packageName, R.layout.notification_wenji_alarm).apply {
+            setTextViewText(R.id.notifTitle, state.title)
+            setTextViewText(R.id.notifSubtitle, contentText)
+            setTextViewText(R.id.notifBadge, badgeText)
+            setInt(R.id.notifBadge, "setBackgroundResource", badgeBgRes)
+            setTextColor(R.id.notifBadge, badgeTextColor)
+            if (snoozeIntent != null) {
+                setViewVisibility(R.id.notifBtnSnooze, View.VISIBLE)
+                setOnClickPendingIntent(R.id.notifBtnSnooze, snoozeIntent)
+            } else {
+                setViewVisibility(R.id.notifBtnSnooze, View.GONE)
+            }
+            setOnClickPendingIntent(R.id.notifBtnStop, stopIntent)
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notif_alarm)
+            .setColor(0xFFFF5C28.toInt())
+            .setContentTitle(state.title)
+            .setContentText(contentText)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactView)
+            .setCustomBigContentView(expandedView)
+            .setCustomHeadsUpContentView(expandedView)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(fullScreenPendingIntent)
+            .setDeleteIntent(repostIntent)
 
         // 通话中不强行弹出全屏覆盖通话界面，只发顶部高优横幅 + 轻震动
         if (!inCall) {
@@ -343,9 +392,36 @@ class AlarmAudioService : Service() {
         manager.createNotificationChannel(channel)
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireScreenWakeLock() {
+        releaseWakeLock()
+        runCatching {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "wenji:AlarmWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(60_000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
+        wakeLock = null
+    }
+
     override fun onDestroy() {
         isRinging = false
         activeRingingState = null
+        releaseWakeLock()
         mediaPlayer?.stop()
         mediaPlayer?.release()
         mediaPlayer = null

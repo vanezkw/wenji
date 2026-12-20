@@ -85,11 +85,17 @@ class WenjiWidgetProvider : AppWidgetProvider() {
 
             val options = overrideOptions ?: manager.getAppWidgetOptions(widgetId)
             val maxRows = computeMaxRows(context, options)
+            val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240)
 
             val now = System.currentTimeMillis()
             val upcoming = AlarmStore(context).getAll()
-                .filter { it.triggerAtMillis > now }
+                .filter { !it.isRecordOnly && it.enabled && it.triggerAtMillis > now }
                 .take(maxRows)
+
+            views.setTextViewText(
+                R.id.widgetHeader,
+                if (upcoming.isNotEmpty() && widthDp >= 220) "闻记 · 待提醒" else "闻记"
+            )
 
             views.removeAllViews(R.id.widgetRows)
 

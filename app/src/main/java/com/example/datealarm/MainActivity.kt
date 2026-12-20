@@ -1,7 +1,6 @@
 package com.example.datealarm
 
 import android.Manifest
-import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -9,10 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.view.ContextThemeWrapper
-import android.widget.NumberPicker
 import android.widget.Toast
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -22,13 +18,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,67 +39,78 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.example.datealarm.alarm.AlarmAudioService
 import com.example.datealarm.alarm.AlarmScheduler
-import com.example.datealarm.alarm.SystemClockBridge
 import com.example.datealarm.data.AlarmStore
 import com.example.datealarm.model.DateAlarm
 import com.example.datealarm.parser.ShareTextParser
+import com.example.datealarm.ui.components.WenjiDateOnlyWheelPicker
+import com.example.datealarm.ui.components.WenjiDatePickerDialog
+import com.example.datealarm.ui.components.WenjiDateTimeWheelPicker
+import com.example.datealarm.ui.components.WenjiIcons
+import com.example.datealarm.ui.components.WenjiPageTitleBar
+import com.example.datealarm.ui.components.WenjiSegmentedControl
+import com.example.datealarm.ui.theme.BorderDefault
+import com.example.datealarm.ui.theme.BrandPrimary
+import com.example.datealarm.ui.theme.BrandPrimaryBorder
+import com.example.datealarm.ui.theme.BrandPrimaryDark
+import com.example.datealarm.ui.theme.BrandPrimaryTint
 import com.example.datealarm.ui.theme.GooglePlayTheme
+import com.example.datealarm.ui.theme.StatusDanger
+import com.example.datealarm.ui.theme.StatusDangerBg
+import com.example.datealarm.ui.theme.StatusSuccess
+import com.example.datealarm.ui.theme.StatusSuccessBg
+import com.example.datealarm.ui.theme.StatusWarning
+import com.example.datealarm.ui.theme.StatusWarningBg
+import com.example.datealarm.ui.theme.SurfaceBg
+import com.example.datealarm.ui.theme.SurfaceCard
+import com.example.datealarm.ui.theme.SurfaceVariant
+import com.example.datealarm.ui.theme.TextOnPrimary
+import com.example.datealarm.ui.theme.TextPrimary
+import com.example.datealarm.ui.theme.TextSecondary
+import com.example.datealarm.ui.theme.TextTertiary
+import com.example.datealarm.ui.theme.WenjiRadius
+import com.example.datealarm.ui.theme.WenjiTextStyles
 import com.example.datealarm.util.PermissionStatus
 import com.example.datealarm.util.VendorSettingsHelper
 import com.example.datealarm.widget.WenjiWidgetProvider
@@ -110,7 +122,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipInputStream
-import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -119,11 +131,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var store: AlarmStore
     private var selectedTab by mutableIntStateOf(0) // 0=闻记, 1=日志, 2=防漏响
-    private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已过期, 2=回收站
+    private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已提醒, 2=回收站
     private var logDateState by mutableStateOf(LocalDate.now())
     private var logWeekMode by mutableStateOf(false)
     private var showAddSheet by mutableStateOf(false)
+    private var addRecordOnlyMode by mutableStateOf(false)
     private var pendingClipboardImport by mutableStateOf(false)
+    private var showLogDatePicker by mutableStateOf(false)
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
     private var pendingDeleteAlarm by mutableStateOf<DateAlarm?>(null)
     private var showEmptyTrashDialog by mutableStateOf(false)
@@ -132,9 +146,12 @@ class MainActivity : ComponentActivity() {
     private var titleState by mutableStateOf("")
     private var dateTimeState by mutableStateOf(LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0))
     private var sourceState by mutableStateOf("手动创建")
+    private var detectedTimeHintState by mutableStateOf<String?>(null)
+    private var userManuallyPickedTime by mutableStateOf(false)
     private var errorHintState by mutableStateOf<String?>(null)
     private var alarmsState by mutableStateOf<List<DateAlarm>>(emptyList())
     private var trashState by mutableStateOf<List<DateAlarm>>(emptyList())
+    private var autoStartConfirmedState by mutableStateOf(false)
     private var permissionStatus by mutableStateOf(
         PermissionStatus(
             notificationsEnabled = true,
@@ -144,6 +161,10 @@ class MainActivity : ComponentActivity() {
         )
     )
 
+    private val alarmsChangedListener: () -> Unit = {
+        runOnUiThread { refreshAlarms() }
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -152,7 +173,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 强制浅色沉浸式全面屏状态栏/导航栏（深色文字图标），避免系统深色模式下状态栏白字撞白底
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
@@ -164,6 +184,8 @@ class MainActivity : ComponentActivity() {
             )
         )
         store = AlarmStore(this)
+        autoStartConfirmedState = store.isAutoStartConfirmed()
+        AlarmAudioService.onAlarmsChanged = alarmsChangedListener
         refreshAlarms()
         permissionStatus = VendorSettingsHelper.checkStatus(this)
 
@@ -184,6 +206,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshAlarms()
         permissionStatus = VendorSettingsHelper.checkStatus(this)
+    }
+
+    override fun onDestroy() {
+        if (AlarmAudioService.onAlarmsChanged === alarmsChangedListener) {
+            AlarmAudioService.onAlarmsChanged = null
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -208,7 +237,6 @@ class MainActivity : ComponentActivity() {
     private fun handleShareIntent(intent: Intent?) {
         if (intent == null) return
 
-        // 处理桌面小组件点击事件（默认进待提醒 / + 新建 / 粘贴）
         when (intent.getStringExtra(WenjiWidgetProvider.EXTRA_WIDGET_ACTION)) {
             WenjiWidgetProvider.ACTION_OPEN_UPCOMING -> {
                 selectedTab = 0
@@ -227,7 +255,6 @@ class MainActivity : ComponentActivity() {
                 selectedTab = 0
                 resetAddForm()
                 showAddSheet = true
-                // Android 10+ 需等窗口获得焦点后才允许读取剪贴板，延迟到 onWindowFocusChanged 执行
                 pendingClipboardImport = true
                 return
             }
@@ -268,6 +295,7 @@ class MainActivity : ComponentActivity() {
             else -> "外部分享"
         }
 
+        addRecordOnlyMode = false
         applyParsedText(incomingText, detectedSource)
         selectedTab = 0
         showAddSheet = true
@@ -332,21 +360,12 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    /**
-     * 清理微信合并转发 txt 的元数据与非文本占位行：
-     * 1. 分隔线、以点开头的发件人昵称行、独立的消息日期时间行
-     * 2. 微信媒体/非文本占位符（如 [图片]、[视频通话]、[语音]、[视频]、[文件]、[动画表情]、[位置]、[链接]、[小程序] 等）
-     * 仅保留纯文本消息正文（正文里提到的日期与微信表情均保留），再由 100 字符上限截取。
-     */
     private fun cleanWeChatChatTranscript(raw: String): String {
         val dividerRegex = Regex("^[—\\-=*_]{3,}.*$")
-        // 以点/圆点开头的发件人昵称行（如 "· 张三" / "• 李四" / ". 王五"）
         val senderLineRegex = Regex("^[·•・●▪.]\\s*\\S.*$")
-        // 整行仅为消息发送日期/时间的元数据行（如 "2026-12-19 16:30:12"、"2026/12/19 16:30"、"12-19 16:30"）
         val timestampLineRegex = Regex(
             "^(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?(\\s+\\d{1,2}:\\d{2}(:\\d{2})?)?|\\d{1,2}[-/.月]\\d{1,2}日?\\s+\\d{1,2}:\\d{2}(:\\d{2})?)$"
         )
-        // 微信非文本媒体/系统消息占位行（中括号 [] 或 【】）
         val mediaPlaceholderRegex = Regex(
             "^[\\[【](图片|视频|视频通话|语音|语音通话|动画表情|表情包|文件|位置|名片|个人名片|链接|小程序|音乐|转账|聊天记录|合并转发的聊天记录|视频号|直播|通话|不支持的消息类型|引用消息)[^\\]】]*[\\]】].*$"
         )
@@ -410,10 +429,23 @@ class MainActivity : ComponentActivity() {
     private fun applyParsedText(rawText: String, sourceLabel: String) {
         val parsed = ShareTextParser.parse(rawText)
         titleState = parsed.title.take(MAX_TITLE_LENGTH)
-        dateTimeState = if (parsed.dateTime.isAfter(LocalDateTime.now())) {
-            parsed.dateTime
+        val now = LocalDateTime.now()
+        userManuallyPickedTime = false
+        if (addRecordOnlyMode) {
+            if (parsed.hasDetectedTime && !parsed.dateTime.isAfter(now)) {
+                dateTimeState = parsed.dateTime
+                detectedTimeHintState = parsed.detectedSummary
+            } else {
+                detectedTimeHintState = null
+            }
         } else {
-            LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0)
+            if (parsed.hasDetectedTime && parsed.dateTime.isAfter(now)) {
+                dateTimeState = roundUpTo5Min(parsed.dateTime)
+                detectedTimeHintState = parsed.detectedSummary
+            } else {
+                dateTimeState = roundUpTo5Min(now.plusMinutes(10))
+                detectedTimeHintState = null
+            }
         }
         sourceState = sourceLabel
         errorHintState = null
@@ -427,7 +459,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         applyParsedText(clipText, "剪贴板")
-        Toast.makeText(this, "已从剪贴板识别时间与内容", Toast.LENGTH_SHORT).show()
+        val hint = detectedTimeHintState?.let { "已识别：$it" } ?: "已粘贴剪贴板内容"
+        Toast.makeText(this, hint, Toast.LENGTH_SHORT).show()
     }
 
     private fun roundUpTo5Min(dt: LocalDateTime): LocalDateTime {
@@ -436,20 +469,38 @@ class MainActivity : ComponentActivity() {
         return adjusted.withSecond(0).withNano(0)
     }
 
-    private fun resetAddForm() {
+    private fun resetAddForm(recordOnly: Boolean = false, defaultDate: LocalDate? = null) {
+        addRecordOnlyMode = recordOnly
         titleState = ""
-        dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(10))
-        sourceState = "手动创建"
+        detectedTimeHintState = null
+        userManuallyPickedTime = false
+        dateTimeState = if (recordOnly) {
+            val now = LocalDateTime.now().withSecond(0).withNano(0)
+            if (defaultDate != null && defaultDate != LocalDate.now()) {
+                LocalDateTime.of(defaultDate, now.toLocalTime())
+            } else {
+                now
+            }
+        } else {
+            roundUpTo5Min(LocalDateTime.now().plusMinutes(10))
+        }
+        sourceState = if (recordOnly) "事件记录" else "手动创建"
         errorHintState = null
     }
+
+    // =========================================================================
+    // 闻记 2.1 全量 UI
+    // =========================================================================
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun AppRoot() {
         val missingCount = permissionStatus.missingCount
 
-        // 防误触返回退出：非首页先切回首页；首页首次返回 Toast 提示「再按一次退出」，1 秒内再按一次直接退出
-        BackHandler(enabled = !showAddSheet && detailAlarm == null && pendingDeleteAlarm == null && !showEmptyTrashDialog) {
+        BackHandler(
+            enabled = !showAddSheet && !showLogDatePicker && detailAlarm == null &&
+                pendingDeleteAlarm == null && !showEmptyTrashDialog
+        ) {
             if (selectedTab != 0) {
                 selectedTab = 0
             } else {
@@ -464,46 +515,148 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = SurfaceBg,
             bottomBar = {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Rounded.Notifications, contentDescription = null) },
-                        label = { Text("闻记") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Rounded.DateRange, contentDescription = null) },
-                        label = { Text("日志") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                        label = {
-                            Text(if (missingCount > 0) "防漏响($missingCount)" else "防漏响")
-                        }
-                    )
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = BorderDefault)
+                    NavigationBar(
+                        containerColor = SurfaceCard,
+                        tonalElevation = 0.dp
+                    ) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = BrandPrimary,
+                            selectedTextColor = BrandPrimary,
+                            indicatorColor = BrandPrimaryTint,
+                            unselectedIconColor = TextSecondary,
+                            unselectedTextColor = TextSecondary
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            colors = navColors,
+                            icon = { Icon(WenjiIcons.Bell, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                            label = { Text("闻记", style = WenjiTextStyles.LabelBadge) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            colors = navColors,
+                            icon = { Icon(WenjiIcons.Calendar, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                            label = { Text("日志", style = WenjiTextStyles.LabelBadge) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            colors = navColors,
+                            icon = { Icon(WenjiIcons.ShieldCheck, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                            label = {
+                                Text(
+                                    text = if (missingCount > 0) "防漏响($missingCount)" else "防漏响",
+                                    style = WenjiTextStyles.LabelBadge
+                                )
+                            }
+                        )
+                    }
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 0) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            resetAddForm()
-                            showAddSheet = true
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text("新建闹钟", fontWeight = FontWeight.Medium) }
-                    )
+                when (selectedTab) {
+                    0 -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 次级浅橙 FAB：记事件
+                        Surface(
+                            onClick = {
+                                resetAddForm(recordOnly = true)
+                                showAddSheet = true
+                            },
+                            shape = RoundedCornerShape(WenjiRadius.Lg),
+                            color = BrandPrimaryTint,
+                            border = BorderStroke(1.dp, BrandPrimaryBorder),
+                            shadowElevation = 2.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = WenjiIcons.Calendar,
+                                    contentDescription = null,
+                                    tint = BrandPrimaryDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("记事件", style = WenjiTextStyles.BodyBold, color = BrandPrimaryDark)
+                            }
+                        }
+
+                        // 主品牌橙 FAB：新建提醒
+                        val primaryFabShape = RoundedCornerShape(WenjiRadius.Lg)
+                        Surface(
+                            onClick = {
+                                resetAddForm(recordOnly = false)
+                                showAddSheet = true
+                            },
+                            modifier = Modifier.shadow(
+                                elevation = 8.dp,
+                                shape = primaryFabShape,
+                                ambientColor = BrandPrimary.copy(alpha = 0.35f),
+                                spotColor = BrandPrimary.copy(alpha = 0.35f)
+                            ),
+                            shape = primaryFabShape,
+                            color = BrandPrimary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = WenjiIcons.Plus,
+                                    contentDescription = null,
+                                    tint = TextOnPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("新建提醒", style = WenjiTextStyles.BodyBold, color = TextOnPrimary)
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        val fabShape = RoundedCornerShape(WenjiRadius.Lg)
+                        Surface(
+                            onClick = {
+                                resetAddForm(
+                                    recordOnly = true,
+                                    defaultDate = if (logWeekMode) LocalDate.now() else logDateState
+                                )
+                                showAddSheet = true
+                            },
+                            modifier = Modifier.shadow(
+                                elevation = 8.dp,
+                                shape = fabShape,
+                                ambientColor = BrandPrimary.copy(alpha = 0.35f),
+                                spotColor = BrandPrimary.copy(alpha = 0.35f)
+                            ),
+                            shape = fabShape,
+                            color = BrandPrimary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = WenjiIcons.Plus,
+                                    contentDescription = null,
+                                    tint = TextOnPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("记事件", style = WenjiTextStyles.BodyBold, color = TextOnPrimary)
+                            }
+                        }
+                    }
                 }
             }
         ) { innerPadding ->
@@ -512,38 +665,43 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
+                // App 内正在响铃横幅（01D）
                 AlarmAudioService.activeRingingState?.let { ringing ->
                     val canSnooze = ringing.snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT
-                    Card(
+                    val bannerShape = RoundedCornerShape(WenjiRadius.Lg)
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = bannerShape,
+                                ambientColor = BrandPrimary.copy(alpha = 0.35f),
+                                spotColor = BrandPrimary.copy(alpha = 0.35f)
+                            ),
+                        shape = bannerShape,
+                        color = BrandPrimary
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Notifications,
+                                    imageVector = WenjiIcons.Bell,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    tint = TextOnPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = "正在响铃：${ringing.title}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    style = WenjiTextStyles.BodyBold,
+                                    color = TextOnPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -565,14 +723,13 @@ class MainActivity : ComponentActivity() {
                                             })
                                             refreshAlarms()
                                         },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
+                                        shape = RoundedCornerShape(WenjiRadius.Sm),
+                                        color = TextOnPrimary.copy(alpha = 0.22f)
                                     ) {
                                         Text(
                                             text = "延迟5分钟 (${ringing.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            style = WenjiTextStyles.CaptionBold,
+                                            color = TextOnPrimary,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
                                     }
@@ -584,14 +741,13 @@ class MainActivity : ComponentActivity() {
                                         })
                                         refreshAlarms()
                                     },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                                    color = SurfaceCard
                                 ) {
                                     Text(
                                         text = "关闭闹钟",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        style = WenjiTextStyles.CaptionBold,
+                                        color = BrandPrimary,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                     )
                                 }
@@ -599,6 +755,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+
                 Box(modifier = Modifier.weight(1f)) {
                     when (selectedTab) {
                         0 -> HomeAlarmsScreen(missingCount)
@@ -609,7 +766,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 新建闹钟底部弹窗
+        // 新建提醒 / 记事件 底部抽屉（02A / 02B）
         if (showAddSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
@@ -619,8 +776,24 @@ class MainActivity : ComponentActivity() {
                 },
                 modifier = Modifier.statusBarsPadding(),
                 sheetState = sheetState,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                containerColor = MaterialTheme.colorScheme.surface
+                shape = RoundedCornerShape(topStart = WenjiRadius.Xxl, topEnd = WenjiRadius.Xxl),
+                containerColor = SurfaceCard,
+                dragHandle = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(WenjiRadius.Pill))
+                                .background(BorderDefault)
+                        )
+                    }
+                }
             ) {
                 val sheetView = LocalView.current
                 SideEffect {
@@ -638,201 +811,89 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 长文本完整详情弹窗（待提醒支持仅修改内容，不可修改时间）
-        detailAlarm?.let { alarm ->
-            val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDateTime()
-            val formatted = dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
-            val inTrash = alarm.deletedAtMillis != null
-            val isUpcoming = !inTrash && alarm.triggerAtMillis > System.currentTimeMillis()
-            var isEditing by remember(alarm.id) { mutableStateOf(false) }
-            var editText by remember(alarm.id) { mutableStateOf(alarm.title) }
-            var editError by remember(alarm.id) { mutableStateOf<String?>(null) }
-
-            AlertDialog(
-                onDismissRequest = { detailAlarm = null },
-                title = {
-                    Text(
-                        text = when {
-                            isEditing -> "修改提醒内容"
-                            inTrash -> "回收站提醒详情"
-                            else -> "提醒详情"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = if (isEditing) {
-                                "$formatted（时间不可修改）"
-                            } else {
-                                "$formatted · 来源：${alarm.source}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (isEditing) {
-                            OutlinedTextField(
-                                value = editText,
-                                onValueChange = {
-                                    editText = it
-                                    editError = null
-                                },
-                                label = { Text("提醒内容") },
-                                minLines = 3,
-                                maxLines = 6,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            editError?.let { err ->
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = ShareTextParser.convertWeChatEmojis(alarm.title),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    if (isEditing) {
-                        Button(onClick = {
-                            val trimmed = editText.trim()
-                            if (trimmed.isEmpty()) {
-                                editError = "提醒内容不能为空"
-                                return@Button
-                            }
-                            val updated = alarm.copy(title = trimmed)
-                            store.upsert(updated)
-                            if (updated.triggerAtMillis > System.currentTimeMillis()) {
-                                AlarmScheduler.schedule(this@MainActivity, updated)
-                            }
-                            refreshAlarms()
-                            detailAlarm = null
-                            Toast.makeText(this@MainActivity, "已更新提醒内容", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("保存")
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (isUpcoming) {
-                                TextButton(onClick = {
-                                    editText = alarm.title
-                                    editError = null
-                                    isEditing = true
-                                }) {
-                                    Text("修改")
-                                }
-                            }
-                            TextButton(onClick = { detailAlarm = null }) {
-                                Text("关闭")
-                            }
-                        }
-                    }
-                },
-                dismissButton = {
-                    if (isEditing) {
-                        TextButton(onClick = {
-                            editText = alarm.title
-                            editError = null
-                            isEditing = false
-                        }) { Text("取消") }
-                    } else if (inTrash) {
-                        TextButton(onClick = {
-                            restoreAlarm(alarm)
-                            detailAlarm = null
-                        }) { Text("恢复闹钟") }
-                    } else {
-                        TextButton(onClick = {
-                            detailAlarm = null
-                            pendingDeleteAlarm = alarm
-                        }) { Text("删除") }
-                    }
+        // 历史日期定制日历弹窗（02C）
+        if (showLogDatePicker) {
+            WenjiDatePickerDialog(
+                initialDate = logDateState,
+                onDismiss = { showLogDatePicker = false },
+                onConfirm = { chosen ->
+                    logWeekMode = false
+                    logDateState = chosen
+                    showLogDatePicker = false
                 }
             )
         }
 
-        // 删除二次确认对话框（移入 7 天回收站）
+        // 提醒详情与内容修改弹窗（06A / 06B）
+        detailAlarm?.let { alarm ->
+            AlarmDetailAndEditDialog(
+                alarm = alarm,
+                onDismiss = { detailAlarm = null },
+                onSaveEdit = { updated ->
+                    store.upsert(updated)
+                    if (!updated.isRecordOnly && updated.enabled && updated.triggerAtMillis > System.currentTimeMillis()) {
+                        AlarmScheduler.schedule(this@MainActivity, updated)
+                    }
+                    refreshAlarms()
+                    detailAlarm = null
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (updated.isRecordOnly) "已更新事件内容" else "已更新提醒内容",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onRestore = {
+                    restoreAlarm(alarm)
+                    detailAlarm = null
+                },
+                onRequestDelete = {
+                    detailAlarm = null
+                    pendingDeleteAlarm = alarm
+                }
+            )
+        }
+
+        // 删除二次确认弹窗（06B）
         pendingDeleteAlarm?.let { alarm ->
             val isTrashItem = alarm.deletedAtMillis != null
-            AlertDialog(
-                onDismissRequest = { pendingDeleteAlarm = null },
-                title = {
-                    Text(if (isTrashItem) "彻底删除这条提醒？" else "移入回收站？")
+            WenjiConfirmDialog(
+                title = if (isTrashItem) "彻底删除这条提醒？" else "移入回收站？",
+                message = if (isTrashItem) {
+                    "彻底删除后将无法恢复：「${alarm.title.take(30)}」"
+                } else {
+                    "「${alarm.title.take(30)}」将停止提醒并移入回收站，7 天内可随时恢复，到期自动清理。"
                 },
-                text = {
-                    Text(
-                        if (isTrashItem) {
-                            "彻底删除后将无法恢复：「${alarm.title.take(30)}」"
-                        } else {
-                            "「${alarm.title.take(30)}」将停止提醒并移入回收站，7 天内可随时恢复，到期自动清理。"
-                        }
-                    )
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        if (isTrashItem) {
-                            store.deletePermanently(alarm.id)
-                            Toast.makeText(this@MainActivity, "已彻底删除", Toast.LENGTH_SHORT).show()
-                        } else {
-                            AlarmScheduler.cancel(this@MainActivity, alarm.id)
-                            store.moveToTrash(alarm.id)
-                            Toast.makeText(this@MainActivity, "已移入回收站（保留7天）", Toast.LENGTH_SHORT).show()
-                        }
-                        refreshAlarms()
-                        pendingDeleteAlarm = null
-                    }) {
-                        Text(if (isTrashItem) "彻底删除" else "移入回收站")
+                confirmText = if (isTrashItem) "彻底删除" else "移入回收站",
+                isDanger = isTrashItem,
+                onDismiss = { pendingDeleteAlarm = null },
+                onConfirm = {
+                    if (isTrashItem) {
+                        store.deletePermanently(alarm.id)
+                        Toast.makeText(this@MainActivity, "已彻底删除", Toast.LENGTH_SHORT).show()
+                    } else {
+                        AlarmScheduler.cancel(this@MainActivity, alarm.id)
+                        store.moveToTrash(alarm.id)
+                        Toast.makeText(this@MainActivity, "已移入回收站（保留7天）", Toast.LENGTH_SHORT).show()
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDeleteAlarm = null }) {
-                        Text("取消")
-                    }
+                    refreshAlarms()
+                    pendingDeleteAlarm = null
                 }
             )
         }
 
         // 清空回收站二次确认弹窗
         if (showEmptyTrashDialog) {
-            AlertDialog(
-                onDismissRequest = { showEmptyTrashDialog = false },
-                title = { Text("清空回收站？") },
-                text = { Text("将彻底删除回收站里的全部 ${trashState.size} 条记录，删除后无法恢复。") },
-                confirmButton = {
-                    Button(onClick = {
-                        store.emptyTrash()
-                        refreshAlarms()
-                        showEmptyTrashDialog = false
-                        Toast.makeText(this@MainActivity, "回收站已清空", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Text("全部清空")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showEmptyTrashDialog = false }) {
-                        Text("取消")
-                    }
+            WenjiConfirmDialog(
+                title = "清空回收站？",
+                message = "将彻底删除回收站里的全部 ${trashState.size} 条记录，删除后无法恢复。",
+                confirmText = "全部清空",
+                isDanger = true,
+                onDismiss = { showEmptyTrashDialog = false },
+                onConfirm = {
+                    store.emptyTrash()
+                    refreshAlarms()
+                    showEmptyTrashDialog = false
+                    Toast.makeText(this@MainActivity, "回收站已清空", Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -840,159 +901,209 @@ class MainActivity : ComponentActivity() {
 
     private fun restoreAlarm(alarm: DateAlarm) {
         val restored = store.restoreFromTrash(alarm.id)
-        if (restored != null && restored.triggerAtMillis > System.currentTimeMillis()) {
+        if (restored != null && !restored.isRecordOnly && restored.triggerAtMillis > System.currentTimeMillis()) {
             AlarmScheduler.schedule(this, restored)
             Toast.makeText(this, "已恢复并重新开启闹钟", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "已恢复到已过期列表", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已恢复到已提醒列表", Toast.LENGTH_SHORT).show()
         }
         refreshAlarms()
     }
 
+    private fun dismissSnoozeEarly(alarm: DateAlarm) {
+        AlarmScheduler.cancel(this, alarm.id)
+        store.dismissSnoozeEarly(alarm.id)
+        refreshAlarms()
+        Toast.makeText(this, "已提前关闭本次提醒", Toast.LENGTH_SHORT).show()
+    }
+
+    // =========================================================================
+    // 模块 01 · 闻记主页（待提醒 / 已提醒 / 回收站 / 空态）
+    // =========================================================================
+
     @Composable
     private fun HomeAlarmsScreen(missingCount: Int) {
-        val nowMillis = System.currentTimeMillis()
-        val upcomingAlarms = alarmsState.filter { it.triggerAtMillis > nowMillis }
-        val expiredAlarms = alarmsState.filter { it.triggerAtMillis <= nowMillis }
+        var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        val hasUpcoming = alarmsState.any { !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
+        LaunchedEffect(hasUpcoming, alarmsState) {
+            nowMillis = System.currentTimeMillis()
+            if (hasUpcoming) {
+                while (true) {
+                    delay(1000L)
+                    nowMillis = System.currentTimeMillis()
+                }
+            }
+        }
+
+        val upcomingAlarms = alarmsState.filter { !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
+        val remindedAlarms = alarmsState.filter { it.isRecordOnly || !it.enabled || it.triggerAtMillis <= nowMillis }
         val displayed = when (filterIndex) {
             0 -> upcomingAlarms
-            1 -> expiredAlarms
+            1 -> remindedAlarms
             else -> trashState
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 简洁清爽的首页标题（固定 48.dp 高度，切到回收站显示「清空回收站」时绝不跳动）
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "闻记",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (filterIndex == 2 && trashState.isNotEmpty()) {
-                        IconButton(onClick = { showEmptyTrashDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = "清空回收站",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                WenjiPageTitleBar(
+                    title = "闻记",
+                    trailing = if (filterIndex == 2 && trashState.isNotEmpty()) {
+                        {
+                            Surface(
+                                onClick = { showEmptyTrashDialog = true },
+                                shape = RoundedCornerShape(WenjiRadius.Sm),
+                                color = StatusDangerBg
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = WenjiIcons.Trash,
+                                        contentDescription = "清空回收站",
+                                        tint = StatusDanger,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text("清空", style = WenjiTextStyles.CaptionBold, color = StatusDanger)
+                                }
+                            }
                         }
-                    }
-                }
+                    } else null
+                )
             }
 
-            // 顶部三等分分类栏：均分整行宽度，无需滚动
             item {
-                val tabs = listOf(
-                    "待提醒 (${upcomingAlarms.size})",
-                    "已过期 (${expiredAlarms.size})",
-                    "回收站 (${trashState.size})"
+                WenjiSegmentedControl(
+                    options = listOf(
+                        "待提醒 (${upcomingAlarms.size})",
+                        "已提醒 (${remindedAlarms.size})",
+                        "回收站 (${trashState.size})"
+                    ),
+                    selectedIndex = filterIndex,
+                    onSelect = { filterIndex = it }
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEachIndexed { idx, label ->
-                        SegmentPill(
-                            text = label,
-                            selected = filterIndex == idx,
-                            onClick = { filterIndex = idx },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
             }
 
             if (missingCount > 0 && filterIndex == 0) {
                 item {
-                    Card(
+                    Surface(
+                        onClick = { selectedTab = 2 },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        ),
-                        onClick = { selectedTab = 2 }
+                        shape = RoundedCornerShape(WenjiRadius.Lg),
+                        color = BrandPrimaryTint,
+                        border = BorderStroke(1.dp, BrandPrimaryBorder)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = WenjiIcons.ShieldAlert,
+                                contentDescription = null,
+                                tint = BrandPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
                                     text = "还有 $missingCount 项防漏响权限未完成",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = BrandPrimaryDark
                                 )
                                 Text(
-                                    text = "点击一键配置，确保息屏与跨天提醒准时响铃",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "一键配置，确保息屏与跨天提醒准时响铃",
+                                    style = WenjiTextStyles.LabelBadge,
+                                    color = TextSecondary
                                 )
                             }
-                            Text(
-                                text = "去配置",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(WenjiRadius.Pill),
+                                color = SurfaceCard
+                            ) {
+                                Text(
+                                    text = "去配置",
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = BrandPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
+                    }
+                }
+            }
+
+            if (filterIndex == 2) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(WenjiRadius.Md),
+                        color = SurfaceVariant
+                    ) {
+                        Text(
+                            text = "删除的提醒会在此保留 7 天，到期自动清理，支持随时恢复",
+                            style = WenjiTextStyles.CaptionRegular,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
                     }
                 }
             }
 
             if (displayed.isEmpty()) {
                 item {
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
+                        shape = RoundedCornerShape(WenjiRadius.Lg),
+                        color = SurfaceCard,
+                        border = BorderStroke(1.dp, BorderDefault)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 40.dp, horizontal = 24.dp),
+                                .padding(vertical = 44.dp, horizontal = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(40.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(BrandPrimaryTint),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = WenjiIcons.Bell,
+                                    contentDescription = null,
+                                    tint = BrandPrimary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                             Text(
                                 text = when (filterIndex) {
-                                    1 -> "暂无已过期记录"
+                                    1 -> "暂无已提醒记录"
                                     2 -> "回收站为空"
                                     else -> "暂无待提醒闹钟"
                                 },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                style = WenjiTextStyles.CardTitle,
+                                color = TextPrimary
                             )
                             Text(
                                 text = when (filterIndex) {
-                                    2 -> "删除的闹钟会在这里保留 7 天，随时可以恢复"
-                                    else -> "点击右下角「新建闹钟」添加提醒，支持在弹窗内一键粘贴识别"
+                                    2 -> "删除的提醒会在这里保留 7 天，随时可以恢复"
+                                    else -> "点击右下角「新建提醒」或「记事件」快速添加"
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = WenjiTextStyles.CaptionRegular,
+                                color = TextSecondary
                             )
                         }
                     }
@@ -1000,47 +1111,48 @@ class MainActivity : ComponentActivity() {
             } else if (filterIndex == 1) {
                 val today = LocalDate.now()
                 val zone = ZoneId.systemDefault()
-                val todayExpired = expiredAlarms
+                val todayReminded = remindedAlarms
                     .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() == today }
                     .sortedByDescending { it.triggerAtMillis }
-                val earlierExpired = expiredAlarms
+                val earlierReminded = remindedAlarms
                     .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() != today }
                     .sortedByDescending { it.triggerAtMillis }
 
-                if (todayExpired.isNotEmpty()) {
+                if (todayReminded.isNotEmpty()) {
                     item {
                         Text(
-                            text = "今天已过期 (${todayExpired.size}) · 长按可标已阅变灰",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            text = "今天已提醒 (${todayReminded.size}) · 长按可标已阅变灰",
+                            style = WenjiTextStyles.CaptionBold,
+                            color = BrandPrimary
                         )
                     }
-                    items(todayExpired, key = { it.id }) { alarm ->
+                    items(todayReminded, key = { it.id }) { alarm ->
                         PlayStyleAlarmCard(
                             alarm = alarm,
                             isExpired = true,
                             isTrash = false,
-                            highlightTodayExpired = !alarm.acknowledged,
-                            allowLongPressAck = true
+                            nowMillis = nowMillis,
+                            highlightTodayExpired = !alarm.acknowledged && !alarm.isRecordOnly,
+                            allowLongPressAck = !alarm.isRecordOnly
                         )
                     }
                 }
 
-                if (earlierExpired.isNotEmpty()) {
+                if (earlierReminded.isNotEmpty()) {
                     item {
                         Text(
-                            text = "更早以前 (${earlierExpired.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = if (todayExpired.isNotEmpty()) 6.dp else 0.dp)
+                            text = "更早以前 (${earlierReminded.size})",
+                            style = WenjiTextStyles.CaptionMedium,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(top = if (todayReminded.isNotEmpty()) 6.dp else 0.dp)
                         )
                     }
-                    items(earlierExpired, key = { it.id }) { alarm ->
+                    items(earlierReminded, key = { it.id }) { alarm ->
                         PlayStyleAlarmCard(
                             alarm = alarm,
                             isExpired = true,
                             isTrash = false,
+                            nowMillis = nowMillis,
                             highlightTodayExpired = false
                         )
                     }
@@ -1049,9 +1161,15 @@ class MainActivity : ComponentActivity() {
                 items(displayed, key = { it.id }) { alarm ->
                     PlayStyleAlarmCard(
                         alarm = alarm,
-                        isExpired = alarm.triggerAtMillis <= nowMillis,
+                        isExpired = alarm.isRecordOnly || !alarm.enabled || alarm.triggerAtMillis <= nowMillis,
                         isTrash = filterIndex == 2,
-                        highlightTodayExpired = false
+                        nowMillis = nowMillis,
+                        highlightTodayExpired = false,
+                        onEarlyDismiss = if (filterIndex == 0 && alarm.snoozeCount > 0) {
+                            { dismissSnoozeEarly(alarm) }
+                        } else {
+                            null
+                        }
                     )
                 }
             }
@@ -1064,8 +1182,10 @@ class MainActivity : ComponentActivity() {
         alarm: DateAlarm,
         isExpired: Boolean,
         isTrash: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
         highlightTodayExpired: Boolean = false,
-        allowLongPressAck: Boolean = false
+        allowLongPressAck: Boolean = false,
+        onEarlyDismiss: (() -> Unit)? = null
     ) {
         val haptic = LocalHapticFeedback.current
         val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
@@ -1074,6 +1194,8 @@ class MainActivity : ComponentActivity() {
         val today = LocalDate.now()
         val datePrefix = when (dt.toLocalDate()) {
             today -> "今天"
+            today.minusDays(1) -> "昨天"
+            today.minusDays(2) -> "前天"
             today.plusDays(1) -> "明天"
             today.plusDays(2) -> "后天"
             else -> if (dt.year == today.year) {
@@ -1082,12 +1204,26 @@ class MainActivity : ComponentActivity() {
                 dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
             }
         }
-        val dateTimeText = "$datePrefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
+        val dateTimeText = if (alarm.isRecordOnly) {
+            datePrefix
+        } else {
+            "$datePrefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
+        }
+        val isSnoozedUpcoming = !isExpired && !isTrash && !alarm.isRecordOnly && alarm.snoozeCount > 0
+        val isHighlighted = highlightTodayExpired || isSnoozedUpcoming
+        val isMuted = (isExpired || isTrash) && !highlightTodayExpired
 
-        Card(
+        val cardShape = RoundedCornerShape(WenjiRadius.Lg)
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .shadow(
+                    elevation = 2.dp,
+                    shape = cardShape,
+                    ambientColor = Color(0x0D171A24),
+                    spotColor = Color(0x0D171A24)
+                )
+                .clip(cardShape)
                 .combinedClickable(
                     onClick = { detailAlarm = alarm },
                     onLongClick = {
@@ -1103,24 +1239,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 ),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (highlightTodayExpired) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.surface
-            ),
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (highlightTodayExpired) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.outline
-            )
+            shape = cardShape,
+            color = if (isHighlighted) BrandPrimaryTint else SurfaceCard,
+            border = BorderStroke(1.dp, if (isHighlighted) BrandPrimaryBorder else BorderDefault)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 顶部通栏：左侧日期时间 + 来源标签，最右侧紧凑操作图标（回收站为恢复+彻底删除，其余为删除）
+                // 顶部元信息行
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1131,77 +1260,148 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (highlightTodayExpired) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(BrandPrimary)
+                            )
+                        }
                         Text(
                             text = dateTimeText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if ((!isExpired && !isTrash) || highlightTodayExpired) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            style = WenjiTextStyles.CardTitle,
+                            color = if (isMuted) TextSecondary else BrandPrimary
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            shape = RoundedCornerShape(WenjiRadius.Xs),
+                            color = if (isHighlighted) SurfaceCard else SurfaceBg
                         ) {
                             Text(
                                 text = alarm.source,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                style = WenjiTextStyles.LabelBadge,
+                                color = if (isHighlighted) BrandPrimaryDark else TextSecondary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (isTrash) {
-                            IconButton(
+                            Surface(
                                 onClick = { restoreAlarm(alarm) },
-                                modifier = Modifier.size(36.dp)
+                                shape = RoundedCornerShape(WenjiRadius.Sm),
+                                color = BrandPrimaryTint
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "恢复",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.size(32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = WenjiIcons.Refresh,
+                                        contentDescription = "恢复",
+                                        tint = BrandPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
-                        IconButton(
+                        Surface(
                             onClick = { pendingDeleteAlarm = alarm },
-                            modifier = Modifier.size(36.dp)
+                            shape = RoundedCornerShape(WenjiRadius.Sm),
+                            color = if (isHighlighted) SurfaceCard else SurfaceBg
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = if (isTrash) "彻底删除" else "删除",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier.size(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = WenjiIcons.Trash,
+                                    contentDescription = if (isTrash) "彻底删除" else "删除",
+                                    tint = if (isTrash) StatusDanger else TextTertiary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // 主体文字：占满整张卡片宽度，不再被左右挤压
+                // 主体文字
                 Text(
                     text = ShareTextParser.convertWeChatEmojis(alarm.title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = if ((!isExpired && !isTrash) || highlightTodayExpired) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = WenjiTextStyles.BodyMedium,
+                    color = if (isMuted) TextSecondary else TextPrimary,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
+
+                // 稍后提醒倒计时与「提前关闭」
+                if (isSnoozedUpcoming) {
+                    val remainSec = ((alarm.triggerAtMillis - nowMillis) / 1000L).coerceAtLeast(0L)
+                    val hours = remainSec / 3600
+                    val mins = (remainSec % 3600) / 60
+                    val secs = remainSec % 60
+                    val countdownText = if (hours > 0) {
+                        String.format("%d:%02d:%02d", hours, mins, secs)
+                    } else {
+                        String.format("%02d:%02d", mins, secs)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(WenjiRadius.Sm),
+                            color = SurfaceCard
+                        ) {
+                            Text(
+                                text = "稍后提醒 (${alarm.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT}) · $countdownText 后响铃",
+                                style = WenjiTextStyles.CaptionBold,
+                                color = BrandPrimaryDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        if (onEarlyDismiss != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = onEarlyDismiss,
+                                shape = RoundedCornerShape(WenjiRadius.Sm),
+                                color = BrandPrimary
+                            ) {
+                                Text(
+                                    text = "提前关闭",
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = TextOnPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
+    // =========================================================================
+    // 模块 02 · 新建提醒 / 记事件 底部抽屉（02A / 02B）
+    // =========================================================================
+
     @Composable
     private fun AddAlarmSheetContent(onDismiss: () -> Unit) {
-        val displayDateTime = dateTimeState.format(DateTimeFormatter.ofPattern("yyyy年M月d日  HH:mm"))
+        val interactionSource = remember { MutableInteractionSource() }
+        val isFocused by interactionSource.collectIsFocusedAsState()
+        val hasError = errorHintState != null
 
         Column(
             modifier = Modifier
@@ -1210,302 +1410,379 @@ class MainActivity : ComponentActivity() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "闻记闹钟",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            // 默认 3 行高度的多行输入框（最多 100 字符），右下角放「清空 / 粘贴」
-            Column(
+            // 顶部标题栏 + 右侧智能粘贴识别胶囊
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = titleState,
-                    onValueChange = {
-                        titleState = it.take(MAX_TITLE_LENGTH)
-                        errorHintState = null
-                    },
-                    label = { Text("提醒内容") },
-                    placeholder = { Text("例如：下周二上午10点项目评审") },
-                    minLines = 3,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${titleState.length} / $MAX_TITLE_LENGTH 字",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (addRecordOnlyMode) "记事件" else "新建提醒",
+                        style = WenjiTextStyles.ModalTitle,
+                        color = TextPrimary
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (titleState.isNotEmpty()) {
-                            TextButton(
-                                onClick = {
-                                    titleState = ""
-                                    sourceState = "手动创建"
-                                    errorHintState = null
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text("清空", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        TextButton(
-                            onClick = { importFromClipboard() },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    if (addRecordOnlyMode) {
+                        Surface(
+                            shape = RoundedCornerShape(WenjiRadius.Xs),
+                            color = SurfaceVariant
                         ) {
-                            Text("粘贴", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = "归档至工作日志",
+                                style = WenjiTextStyles.LabelBadge,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
                         }
                     }
                 }
-            }
 
-            // 快捷时间选项：4 项单行铺满，无需横向滑动（10分钟后 / 半小时后 / 1小时后 / 2小时后）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val quickPresets = listOf(
-                    10L to "10分钟",
-                    30L to "半小时",
-                    60L to "1小时",
-                    120L to "2小时"
-                )
-                quickPresets.forEach { (mins, label) ->
-                    OutlinedButton(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        onClick = {
-                            dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(mins))
-                            errorHintState = null
-                        }
+                Surface(
+                    onClick = { importFromClipboard() },
+                    shape = RoundedCornerShape(WenjiRadius.Pill),
+                    color = BrandPrimaryTint
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = WenjiIcons.Clipboard,
+                            contentDescription = null,
+                            tint = BrandPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
                         Text(
-                            text = "${label}后",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
+                            text = if (addRecordOnlyMode) "粘贴" else "智能粘贴识别",
+                            style = WenjiTextStyles.CaptionBold,
+                            color = BrandPrimary
                         )
                     }
                 }
             }
 
-            // 极简三列数字滚轮选择器（日期 / 时 / 分），直接滑动选数字，不再弹复杂日历与表盘
-            InlineDateTimeWheelPicker(
-                dateTime = dateTimeState,
-                onDateTimeChange = { updated ->
-                    dateTimeState = updated
-                    errorHintState = null
+            // 浅灰底多行输入框（默认 / 聚焦橙框 / 校验红框）+ 实时智能识别联动
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val borderColor = when {
+                    hasError -> StatusDanger
+                    isFocused -> BrandPrimary
+                    else -> BorderDefault
                 }
+                val borderWidth = if (hasError || isFocused) 1.5.dp else 1.dp
+                val labelColor = when {
+                    hasError -> StatusDanger
+                    isFocused -> BrandPrimary
+                    else -> TextSecondary
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(WenjiRadius.Md))
+                        .background(SurfaceBg)
+                        .border(borderWidth, borderColor, RoundedCornerShape(WenjiRadius.Md))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (addRecordOnlyMode) "事件内容" else "提醒内容",
+                            style = WenjiTextStyles.LabelBadge,
+                            color = labelColor
+                        )
+                        BasicTextField(
+                            value = titleState,
+                            onValueChange = { raw ->
+                                val clipped = raw.take(MAX_TITLE_LENGTH)
+                                titleState = clipped
+                                errorHintState = null
+                                // 手动输入实时智能识别（仅新建提醒模式且用户未手动改滚轮）
+                                if (!addRecordOnlyMode && !userManuallyPickedTime) {
+                                    val parsed = ShareTextParser.parse(clipped)
+                                    val now = LocalDateTime.now()
+                                    if (parsed.hasDetectedTime && parsed.dateTime.isAfter(now)) {
+                                        dateTimeState = roundUpTo5Min(parsed.dateTime)
+                                        detectedTimeHintState = parsed.detectedSummary
+                                    } else {
+                                        detectedTimeHintState = null
+                                    }
+                                }
+                            },
+                            interactionSource = interactionSource,
+                            textStyle = WenjiTextStyles.BodyMedium.copy(color = TextPrimary),
+                            cursorBrush = SolidColor(BrandPrimary),
+                            minLines = 3,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner ->
+                                if (titleState.isEmpty()) {
+                                    Text(
+                                        text = if (addRecordOnlyMode) {
+                                            "例如：临时协助排查线上问题并完成修复"
+                                        } else {
+                                            "例如：明天下午3点产品设计评审会议"
+                                        },
+                                        style = WenjiTextStyles.BodyRegular,
+                                        color = TextTertiary
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                    }
+                }
+
+                // 字数统计 + 智能识别状态回显 + 清空
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val statusLine = when {
+                        errorHintState != null -> errorHintState!!
+                        detectedTimeHintState != null -> "${titleState.length} / $MAX_TITLE_LENGTH 字 · 已识别：$detectedTimeHintState"
+                        else -> "${titleState.length} / $MAX_TITLE_LENGTH 字"
+                    }
+                    Text(
+                        text = statusLine,
+                        style = WenjiTextStyles.CaptionRegular,
+                        color = when {
+                            errorHintState != null -> StatusDanger
+                            detectedTimeHintState != null -> BrandPrimaryDark
+                            else -> TextTertiary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (titleState.isNotEmpty()) {
+                        Text(
+                            text = "清空",
+                            style = WenjiTextStyles.CaptionBold,
+                            color = TextSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(WenjiRadius.Xs))
+                                .clickable {
+                                    titleState = ""
+                                    detectedTimeHintState = null
+                                    userManuallyPickedTime = false
+                                    sourceState = if (addRecordOnlyMode) "事件记录" else "手动创建"
+                                    errorHintState = null
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            // 快捷时间/日期选项
+            if (addRecordOnlyMode) {
+                val today = LocalDate.now()
+                val presets = listOf(today, today.minusDays(1), today.minusDays(2))
+                val selIdx = presets.indexOf(dateTimeState.toLocalDate())
+                WenjiSegmentedControl(
+                    options = listOf("今天", "昨天", "前天"),
+                    selectedIndex = selIdx,
+                    onSelect = { idx ->
+                        dateTimeState = LocalDateTime.of(presets[idx], dateTimeState.toLocalTime())
+                        errorHintState = null
+                    }
+                )
+            } else {
+                val quickPresets = listOf(
+                    10L to "10分钟后",
+                    30L to "半小时后",
+                    60L to "1小时后",
+                    120L to "2小时后"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickPresets.forEach { (mins, label) ->
+                        Surface(
+                            onClick = {
+                                userManuallyPickedTime = true
+                                detectedTimeHintState = null
+                                dateTimeState = roundUpTo5Min(LocalDateTime.now().plusMinutes(mins))
+                                errorHintState = null
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp),
+                            shape = RoundedCornerShape(WenjiRadius.Sm),
+                            color = SurfaceCard,
+                            border = BorderStroke(1.dp, BorderDefault)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = WenjiTextStyles.CaptionMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 闻记 2.1 Compose 自绘居中吸附滚轮（02A / 02B）
+            if (addRecordOnlyMode) {
+                WenjiDateOnlyWheelPicker(
+                    selectedDate = dateTimeState.toLocalDate(),
+                    onDateChange = { updatedDate ->
+                        dateTimeState = LocalDateTime.of(updatedDate, dateTimeState.toLocalTime())
+                        errorHintState = null
+                    }
+                )
+            } else {
+                WenjiDateTimeWheelPicker(
+                    dateTime = dateTimeState,
+                    onDateTimeChange = { updated ->
+                        userManuallyPickedTime = true
+                        detectedTimeHintState = null
+                        dateTimeState = updated
+                        errorHintState = null
+                    }
+                )
+            }
+
+            // 全宽胶囊主按钮 CTA（50dp 高度 + 品牌橙投影）
+            val ctaShape = RoundedCornerShape(WenjiRadius.Pill)
+            Surface(
+                onClick = { submitAddForm(onDismiss) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = ctaShape,
+                        ambientColor = BrandPrimary.copy(alpha = 0.35f),
+                        spotColor = BrandPrimary.copy(alpha = 0.35f)
+                    ),
+                shape = ctaShape,
+                color = BrandPrimary
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (addRecordOnlyMode) "保存到日志" else "保存日期强闹钟",
+                        style = WenjiTextStyles.CardTitle,
+                        color = TextOnPrimary
+                    )
+                }
+            }
+        }
+    }
+
+    private fun submitAddForm(onDismiss: () -> Unit) {
+        val cleanTitle = ShareTextParser.convertWeChatEmojis(titleState.trim())
+        if (cleanTitle.isEmpty()) {
+            errorHintState = if (addRecordOnlyMode) "请先填写事件内容" else "请先填写提醒内容"
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (addRecordOnlyMode) {
+            val today = LocalDate.now()
+            val selectedDate = dateTimeState.toLocalDate()
+            if (selectedDate.isAfter(today)) {
+                errorHintState = "事件记录仅支持今天或过去的日期"
+                return
+            }
+            val recordMillis = if (selectedDate == today) {
+                now
+            } else {
+                LocalDateTime.of(selectedDate, LocalDateTime.now().toLocalTime())
+                    .atZone(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+            }
+            val record = DateAlarm(
+                id = (now % Int.MAX_VALUE).toInt(),
+                title = cleanTitle,
+                triggerAtMillis = recordMillis,
+                source = if (sourceState == "手动创建") "事件记录" else sourceState,
+                enabled = false,
+                acknowledged = true,
+                isRecordOnly = true
             )
+            store.upsert(record)
+            refreshAlarms()
+            onDismiss()
+            Toast.makeText(this, "已记录事件并汇总到日志", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-            errorHintState?.let { hint ->
-                Text(
-                    text = hint,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+        val triggerMillis = dateTimeState.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (triggerMillis <= now) {
+            errorHintState = "所选时间已过期，请重新选择未来的日期和时间"
+            return
+        }
+        if (!AlarmScheduler.canScheduleExact(this)) {
+            Toast.makeText(this, "请先授予精确闹钟权限", Toast.LENGTH_LONG).show()
+            VendorSettingsHelper.openExactAlarmSettings(this)
+            return
+        }
 
-            Button(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(25.dp),
-                onClick = {
-                    val triggerMillis = dateTimeState.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    if (triggerMillis <= System.currentTimeMillis()) {
-                        errorHintState = "所选时间已过期，请重新选择未来的日期和时间"
-                        return@Button
-                    }
-                    if (!AlarmScheduler.canScheduleExact(this@MainActivity)) {
-                        Toast.makeText(this@MainActivity, "请先授予精确闹钟权限", Toast.LENGTH_LONG).show()
-                        VendorSettingsHelper.openExactAlarmSettings(this@MainActivity)
-                        return@Button
-                    }
+        val targetMinute = triggerMillis / 60_000L
+        val existingSameTime = store.getAll().find {
+            !it.isRecordOnly && it.enabled && it.triggerAtMillis > now && it.triggerAtMillis / 60_000L == targetMinute
+        }
 
-                    val cleanTitle = ShareTextParser.convertWeChatEmojis(titleState.trim())
-                    if (cleanTitle.isEmpty()) {
-                        errorHintState = "请先填写提醒内容"
-                        return@Button
-                    }
+        val alarm = if (existingSameTime != null) {
+            existingSameTime.copy(title = "${existingSameTime.title}\n$cleanTitle")
+        } else {
+            DateAlarm(
+                id = (now % Int.MAX_VALUE).toInt(),
+                title = cleanTitle,
+                triggerAtMillis = triggerMillis,
+                source = sourceState
+            )
+        }
 
-                    val now = System.currentTimeMillis()
-                    val targetMinute = triggerMillis / 60_000L
-                    val existingSameTime = store.getAll().find {
-                        it.triggerAtMillis > now && it.triggerAtMillis / 60_000L == targetMinute
-                    }
-
-                    val alarm = if (existingSameTime != null) {
-                        existingSameTime.copy(title = "${existingSameTime.title}\n$cleanTitle")
-                    } else {
-                        DateAlarm(
-                            id = (now % Int.MAX_VALUE).toInt(),
-                            title = cleanTitle,
-                            triggerAtMillis = triggerMillis,
-                            source = sourceState
-                        )
-                    }
-
-                    if (AlarmScheduler.schedule(this@MainActivity, alarm)) {
-                        store.upsert(alarm)
-                        refreshAlarms()
-                        onDismiss()
-                        val msg = if (existingSameTime != null) "已合并到同一时间的提醒中" else "已设置闻记闹钟"
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                    } else {
-                        errorHintState = "设置闹钟失败，请检查权限"
-                    }
-                }
-            ) {
-                Text("保存日期强闹钟", style = MaterialTheme.typography.titleSmall)
-            }
+        if (AlarmScheduler.schedule(this, alarm)) {
+            store.upsert(alarm)
+            refreshAlarms()
+            onDismiss()
+            val msg = if (existingSameTime != null) "已合并到同一时间的提醒中" else "已设置闻记闹钟"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        } else {
+            errorHintState = "设置闹钟失败，请检查权限"
         }
     }
 
-    @Composable
-    private fun InlineDateTimeWheelPicker(
-        dateTime: LocalDateTime,
-        onDateTimeChange: (LocalDateTime) -> Unit
-    ) {
-        val today = LocalDate.now()
-        val daysCount = 90
-        val dateLabels = Array(daysCount) { offset ->
-            val d = today.plusDays(offset.toLong())
-            when (offset) {
-                0 -> "今天"
-                1 -> "明天"
-                2 -> "后天"
-                else -> d.format(DateTimeFormatter.ofPattern("M月d日"))
-            }
-        }
-        val hourLabels = Array(24) { String.format("%02d时", it) }
-        val minuteLabels = Array(12) { String.format("%02d分", it * 5) }
-        val selectedDayIndex = java.time.temporal.ChronoUnit.DAYS.between(today, dateTime.toLocalDate())
-            .toInt()
-            .coerceIn(0, daysCount - 1)
-        val selectedMinuteIndex = (dateTime.minute / 5).coerceIn(0, 11)
-
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                AndroidView(
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(132.dp),
-                    factory = { ctx ->
-                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
-                            minValue = 0
-                            maxValue = daysCount - 1
-                            displayedValues = dateLabels
-                            wrapSelectorWheel = false
-                            descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                textColor = 0xFF1A1A1A.toInt()
-                                textSize = 44f
-                            }
-                        }
-                    },
-                    update = { picker ->
-                        if (picker.value != selectedDayIndex) picker.value = selectedDayIndex
-                        picker.setOnValueChangedListener { _, _, newVal ->
-                            val nextDate = today.plusDays(newVal.toLong())
-                            onDateTimeChange(LocalDateTime.of(nextDate, dateTime.toLocalTime()))
-                        }
-                    }
-                )
-                AndroidView(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(132.dp),
-                    factory = { ctx ->
-                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
-                            minValue = 0
-                            maxValue = 23
-                            displayedValues = hourLabels
-                            wrapSelectorWheel = true
-                            descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                textColor = 0xFF1A1A1A.toInt()
-                                textSize = 44f
-                            }
-                        }
-                    },
-                    update = { picker ->
-                        if (picker.value != dateTime.hour) picker.value = dateTime.hour
-                        picker.setOnValueChangedListener { _, _, newVal ->
-                            onDateTimeChange(dateTime.withHour(newVal))
-                        }
-                    }
-                )
-                AndroidView(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(132.dp),
-                    factory = { ctx ->
-                        NumberPicker(ContextThemeWrapper(ctx, android.R.style.Theme_Material_Light)).apply {
-                            minValue = 0
-                            maxValue = 11
-                            displayedValues = minuteLabels
-                            wrapSelectorWheel = true
-                            descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                textColor = 0xFF1A1A1A.toInt()
-                                textSize = 44f
-                            }
-                        }
-                    },
-                    update = { picker ->
-                        if (picker.value != selectedMinuteIndex) picker.value = selectedMinuteIndex
-                        picker.setOnValueChangedListener { _, _, newVal ->
-                            onDateTimeChange(dateTime.withMinute(newVal * 5))
-                        }
-                    }
-                )
-            }
-        }
-    }
+    // =========================================================================
+    // 模块 03 · 工作日志（03A / 03B）
+    // =========================================================================
 
     @Composable
     private fun WorkLogScreen() {
         val today = LocalDate.now()
         val yesterday = today.minusDays(1)
-        val dayBefore = today.minusDays(2)
         val weekStart = today.with(java.time.DayOfWeek.MONDAY)
         val nowMillis = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         val weekTimeFmt = DateTimeFormatter.ofPattern("M月d日 HH:mm")
         val mdFmt = DateTimeFormatter.ofPattern("M月d日")
+        val shortMdFmt = DateTimeFormatter.ofPattern("M/d")
         val fullDateFmt = DateTimeFormatter.ofPattern("yyyy年M月d日")
 
-        // 筛选「今天 / 昨天 / 前天 / 本周 / 指定日期」中已提醒过的记录（按时间正序）
         val dayTriggered = alarmsState
             .filter { alarm ->
-                if (alarm.triggerAtMillis > nowMillis) return@filter false
+                if (!alarm.isRecordOnly && alarm.enabled && alarm.triggerAtMillis > nowMillis) return@filter false
                 val d = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate()
                 if (logWeekMode) {
                     !d.isBefore(weekStart) && !d.isAfter(today)
@@ -1516,12 +1793,11 @@ class MainActivity : ComponentActivity() {
             .sortedBy { it.triggerAtMillis }
 
         val dateTitle = if (logWeekMode) {
-            "本周 · ${weekStart.format(mdFmt)} - ${today.format(mdFmt)}"
+            "本周 ${weekStart.format(shortMdFmt)}-${today.format(shortMdFmt)}"
         } else {
             when (logDateState) {
                 today -> "今天 · ${logDateState.format(mdFmt)}"
                 yesterday -> "昨天 · ${logDateState.format(mdFmt)}"
-                dayBefore -> "前天 · ${logDateState.format(mdFmt)}"
                 else -> logDateState.format(fullDateFmt)
             }
         }
@@ -1534,7 +1810,7 @@ class MainActivity : ComponentActivity() {
 
         fun copyDailyLog() {
             if (dayTriggered.isEmpty()) {
-                Toast.makeText(this@MainActivity, "暂无提醒记录可复制", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "暂无记录可复制", Toast.LENGTH_SHORT).show()
                 return
             }
             val lines = buildString {
@@ -1548,105 +1824,61 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this@MainActivity, "已复制工作日志（共 ${dayTriggered.size} 条）", Toast.LENGTH_SHORT).show()
         }
 
+        val isCustom = !logWeekMode && logDateState != today && logDateState != yesterday
+        val activeSegIdx = when {
+            logWeekMode -> 2
+            logDateState == today -> 0
+            logDateState == yesterday -> 1
+            else -> 3
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item { WenjiPageTitleBar("工作日志") }
+
             item {
-                Row(
+                WenjiSegmentedControl(
+                    options = listOf(
+                        "今天",
+                        "昨天",
+                        "本周",
+                        if (isCustom) logDateState.format(shortMdFmt) else "更早"
+                    ),
+                    selectedIndex = activeSegIdx,
+                    onSelect = { idx ->
+                        when (idx) {
+                            0 -> { logWeekMode = false; logDateState = today }
+                            1 -> { logWeekMode = false; logDateState = yesterday }
+                            2 -> { logWeekMode = true }
+                            3 -> { showLogDatePicker = true }
+                        }
+                    }
+                )
+            }
+
+            item {
+                val cardShape = RoundedCornerShape(WenjiRadius.Lg)
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "工作日志",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            // 快捷日期选择：五等分不滚动（今天 / 昨天 / 前天 / 本周 / 更早）
-            item {
-                val isCustom = !logWeekMode &&
-                    logDateState != today &&
-                    logDateState != yesterday &&
-                    logDateState != dayBefore
-                val shortMdFmt = DateTimeFormatter.ofPattern("M/d")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SegmentPill(
-                        text = "今天",
-                        selected = !logWeekMode && logDateState == today,
-                        onClick = {
-                            logWeekMode = false
-                            logDateState = today
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentPill(
-                        text = "昨天",
-                        selected = !logWeekMode && logDateState == yesterday,
-                        onClick = {
-                            logWeekMode = false
-                            logDateState = yesterday
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentPill(
-                        text = "前天",
-                        selected = !logWeekMode && logDateState == dayBefore,
-                        onClick = {
-                            logWeekMode = false
-                            logDateState = dayBefore
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentPill(
-                        text = "本周",
-                        selected = logWeekMode,
-                        onClick = { logWeekMode = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentPill(
-                        text = if (isCustom) logDateState.format(shortMdFmt) else "更早",
-                        selected = isCustom,
-                        onClick = {
-                            val dialog = DatePickerDialog(
-                                this@MainActivity,
-                                { _, y, m, d ->
-                                    logWeekMode = false
-                                    logDateState = LocalDate.of(y, m + 1, d)
-                                },
-                                logDateState.year,
-                                logDateState.monthValue - 1,
-                                logDateState.dayOfMonth
-                            )
-                            dialog.datePicker.maxDate = System.currentTimeMillis()
-                            dialog.show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // 一体化汇报内容卡片：左上角日期与条数，右上角「一键复制」（明确复制的就是这张卡片的内容）
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        .shadow(
+                            elevation = 2.dp,
+                            shape = cardShape,
+                            ambientColor = Color(0x0D171A24),
+                            spotColor = Color(0x0D171A24)
+                        ),
+                    shape = cardShape,
+                    color = SurfaceCard,
+                    border = BorderStroke(1.dp, BorderDefault)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1654,44 +1886,63 @@ class MainActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = dateTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    style = WenjiTextStyles.CardTitle,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    shape = RoundedCornerShape(WenjiRadius.Pill),
+                                    color = SurfaceBg
                                 ) {
                                     Text(
                                         text = "${dayTriggered.size} 项",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        style = WenjiTextStyles.LabelBadge,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                             if (dayTriggered.isNotEmpty()) {
-                                TextButton(
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
                                     onClick = { copyDailyLog() },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                                    color = BrandPrimaryTint
                                 ) {
-                                    Text(
-                                        text = "一键复制",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = WenjiIcons.Copy,
+                                            contentDescription = null,
+                                            tint = BrandPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "一键复制",
+                                            style = WenjiTextStyles.CaptionBold,
+                                            color = BrandPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
+                        HorizontalDivider(color = BorderDefault)
 
                         if (dayTriggered.isEmpty()) {
                             Box(
@@ -1701,51 +1952,84 @@ class MainActivity : ComponentActivity() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "暂无提醒记录",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "暂无记录，可点击右下角「记事件」补录",
+                                    style = WenjiTextStyles.BodyRegular,
+                                    color = TextSecondary
                                 )
                             }
                         } else {
                             dayTriggered.forEachIndexed { index, alarm ->
                                 val zdt = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone)
-                                val t = if (logWeekMode) zdt.format(weekTimeFmt) else zdt.toLocalTime().format(timeFmt)
+                                val timeDisplay = when {
+                                    alarm.isRecordOnly && logWeekMode -> zdt.format(mdFmt)
+                                    alarm.isRecordOnly -> null
+                                    logWeekMode -> zdt.format(weekTimeFmt)
+                                    else -> zdt.toLocalTime().format(timeFmt)
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        .clickable { detailAlarm = alarm }
+                                        .padding(vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        Text(
-                                            text = "${index + 1}.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        // 圆形浅橙数字编号徽标
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(BrandPrimaryTint),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = WenjiTextStyles.LabelBadge,
+                                                color = BrandPrimary
+                                            )
+                                        }
                                         Text(
                                             text = ShareTextParser.convertWeChatEmojis(alarm.title),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            style = WenjiTextStyles.BodyMedium,
+                                            color = TextPrimary,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        Text(
-                                            text = t,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                        )
+                                    if (alarm.isRecordOnly || timeDisplay != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (alarm.isRecordOnly) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(WenjiRadius.Xs),
+                                                    color = SurfaceBg
+                                                ) {
+                                                    Text(
+                                                        text = "事件记录",
+                                                        style = WenjiTextStyles.LabelBadge,
+                                                        color = TextSecondary,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (timeDisplay != null) {
+                                                Text(
+                                                    text = timeDisplay,
+                                                    style = WenjiTextStyles.LabelBadge,
+                                                    color = TextTertiary
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 if (index < dayTriggered.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    HorizontalDivider(color = BorderDefault)
                                 }
                             }
                         }
@@ -1755,81 +2039,81 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun SegmentPill(
-        text: String,
-        selected: Boolean,
-        onClick: () -> Unit,
-        modifier: Modifier = Modifier
-    ) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier.height(36.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.outline
-            )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = text,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+    // =========================================================================
+    // 模块 04 · 防漏响权限配置（体检进度条 + 3 态语义卡片）
+    // =========================================================================
 
     @Composable
     private fun PermissionGuideScreen(status: PermissionStatus) {
+        val doneCount = 4 - status.missingCount
+        val progress = (doneCount / 4f).coerceIn(0f, 1f)
+        val percent = (doneCount * 25).coerceIn(0, 100)
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "防漏响权限配置",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    WenjiPageTitleBar("防漏响权限配置")
                     Text(
                         text = "按顺序完成以下设置，发给朋友装机也能 1 分钟配好",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = WenjiTextStyles.CaptionRegular,
+                        color = TextSecondary
                     )
                 }
             }
 
+            // 防漏响体检进度卡片
             item {
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                    shape = RoundedCornerShape(WenjiRadius.Lg),
+                    color = BrandPrimaryTint,
+                    border = BorderStroke(1.dp, BrandPrimaryBorder)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "自动体检权限 · 已完成 $doneCount/4 项",
+                                style = WenjiTextStyles.BodyBold,
+                                color = BrandPrimaryDark
+                            )
+                            Text(
+                                text = "$percent%",
+                                style = WenjiTextStyles.BodyBold,
+                                color = BrandPrimary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(WenjiRadius.Pill))
+                                .background(BrandPrimary.copy(alpha = 0.18f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(WenjiRadius.Pill))
+                                    .background(BrandPrimary)
+                            )
+                        }
                         Text(
-                            text = "当前机型适配建议",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = VendorSettingsHelper.deviceBrandHint(),
-                            style = MaterialTheme.typography.bodySmall
+                            text = "当前机型适配建议：${VendorSettingsHelper.deviceBrandHint()}",
+                            style = WenjiTextStyles.CaptionRegular,
+                            color = TextSecondary
                         )
                     }
                 }
@@ -1838,9 +2122,9 @@ class MainActivity : ComponentActivity() {
             item {
                 GuideStepCard(
                     stepTitle = "1. 允许通知权限",
-                    description = "用于到点弹出顶部横幅和锁屏提醒，必须开启。",
+                    description = "到点弹出顶部横幅和锁屏提醒，必须开启。",
                     statusText = if (status.notificationsEnabled) "已开启" else "未开启",
-                    isDone = status.notificationsEnabled,
+                    badgeState = if (status.notificationsEnabled) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = "去设置",
                     onAction = { VendorSettingsHelper.openNotificationSettings(this@MainActivity) }
                 )
@@ -1850,17 +2134,17 @@ class MainActivity : ComponentActivity() {
                     stepTitle = "2. 允许精确闹钟权限",
                     description = "确保任意指定日期到点准时触发，不被系统省电合并延迟。",
                     statusText = if (status.exactAlarmEnabled) "已开启" else "未开启",
-                    isDone = status.exactAlarmEnabled,
+                    badgeState = if (status.exactAlarmEnabled) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = "去开启",
                     onAction = { VendorSettingsHelper.openExactAlarmSettings(this@MainActivity) }
                 )
             }
             item {
                 GuideStepCard(
-                    stepTitle = "3. 允许锁屏全屏提醒（Android 14+）",
+                    stepTitle = "3. 锁屏全屏提醒（Android 14+）",
                     description = "锁屏状态下直接亮屏弹出全屏响铃与多档稍后提醒按钮。",
                     statusText = if (status.fullScreenIntentEnabled) "已开启" else "未开启",
-                    isDone = status.fullScreenIntentEnabled,
+                    badgeState = if (status.fullScreenIntentEnabled) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = "去开启",
                     onAction = { VendorSettingsHelper.openFullScreenIntentSettings(this@MainActivity) }
                 )
@@ -1869,12 +2153,12 @@ class MainActivity : ComponentActivity() {
                 GuideStepCard(
                     stepTitle = "4. 关闭电池优化（后台白名单）",
                     description = if (status.batteryOptimizationIgnored) {
-                        "已加入白名单。如需核对请手动前往：设置 → 应用 → 应用管理 → 闻记 → 耗电管理 → 选择「完全允许后台行为」。"
+                        "已加入白名单。如需核对请前往：设置 → 应用 → 闻记 → 耗电管理 →「完全允许后台行为」。"
                     } else {
-                        "防止息屏后被系统冻结，保障超过 24 小时的远期日期闹钟。若点击无反应，请手动在「耗电管理」中选择「完全允许后台行为」。"
+                        "防止息屏后被系统冻结，保障超过 24 小时的远期日期闹钟。"
                     },
-                    statusText = if (status.batteryOptimizationIgnored) "已加入白名单" else "建议开启",
-                    isDone = status.batteryOptimizationIgnored,
+                    statusText = if (status.batteryOptimizationIgnored) "已开启" else "建议开启",
+                    badgeState = if (status.batteryOptimizationIgnored) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = if (status.batteryOptimizationIgnored) null else "一键允许",
                     onAction = if (status.batteryOptimizationIgnored) null else {
                         { VendorSettingsHelper.openBatteryOptimizationSettings(this@MainActivity) }
@@ -1882,32 +2166,269 @@ class MainActivity : ComponentActivity() {
                 )
             }
             item {
-                GuideStepCard(
-                    stepTitle = "5. 开启「允许自启动」（手动操作）",
-                    description = "系统限制第三方直接跳转，请手动前往：\n设置 → 应用 → 自启动 → 找到「闻记」打开开关。\n开启后即使划掉后台，跨天闹钟也能准时唤醒。",
-                    statusText = "需手动开启",
-                    isDone = false,
-                    buttonText = null,
-                    onAction = null
+                Text(
+                    text = "手动核对项（系统无法自动检测）",
+                    style = WenjiTextStyles.CaptionBold,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                )
+            }
+            item {
+                ManualAutoStartCard(
+                    confirmed = autoStartConfirmedState,
+                    onToggleConfirmed = { next ->
+                        autoStartConfirmedState = next
+                        store.setAutoStartConfirmed(next)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (next) "已标记自启动为已开启" else "已取消手动确认",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            }
+            item {
+                TechSupportWeChatCard(
+                    wechatId = "vanezkw",
+                    onCopy = {
+                        val cm = getSystemService(ClipboardManager::class.java)
+                        cm?.setPrimaryClip(ClipData.newPlainText("闻记技术支持微信", "vanezkw"))
+                        Toast.makeText(this@MainActivity, "已复制技术支持微信号：vanezkw", Toast.LENGTH_SHORT).show()
+                    }
                 )
             }
         }
     }
 
     @Composable
+    private fun ManualAutoStartCard(
+        confirmed: Boolean,
+        onToggleConfirmed: (Boolean) -> Unit
+    ) {
+        val cardShape = RoundedCornerShape(WenjiRadius.Lg)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 2.dp,
+                    shape = cardShape,
+                    ambientColor = Color(0x0D171A24),
+                    spotColor = Color(0x0D171A24)
+                ),
+            shape = cardShape,
+            color = SurfaceCard,
+            border = BorderStroke(1.dp, BorderDefault)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "5. 开启「允许自启动」（手动）",
+                        style = WenjiTextStyles.BodyBold,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(WenjiRadius.Xs),
+                        color = if (confirmed) StatusSuccessBg else StatusWarningBg
+                    ) {
+                        Text(
+                            text = if (confirmed) "已确认" else "需手动",
+                            style = WenjiTextStyles.LabelBadge,
+                            color = if (confirmed) StatusSuccess else StatusWarning,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "系统限制第三方直接跳转，请手动前往：\n设置 → 应用 → 自启动 → 找到「闻记」打开开关。\n开启后即使划掉后台，跨天闹钟也能准时唤醒。",
+                    style = WenjiTextStyles.CaptionRegular,
+                    color = TextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (confirmed) "已确认手动开启自启动" else "开启后可手动勾选确认，不再提示",
+                        style = WenjiTextStyles.LabelBadge,
+                        color = if (confirmed) StatusSuccess else TextTertiary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = { onToggleConfirmed(!confirmed) },
+                        shape = RoundedCornerShape(WenjiRadius.Sm),
+                        color = if (confirmed) StatusSuccessBg else SurfaceBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (confirmed) StatusSuccess.copy(alpha = 0.35f) else BorderDefault
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (confirmed) StatusSuccess else SurfaceCard)
+                                    .border(
+                                        1.5.dp,
+                                        if (confirmed) StatusSuccess else TextTertiary,
+                                        RoundedCornerShape(4.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (confirmed) {
+                                    Icon(
+                                        imageVector = WenjiIcons.Check,
+                                        contentDescription = null,
+                                        tint = TextOnPrimary,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "我已手动开启",
+                                style = WenjiTextStyles.CaptionBold,
+                                color = if (confirmed) StatusSuccess else TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TechSupportWeChatCard(
+        wechatId: String,
+        onCopy: () -> Unit
+    ) {
+        val cardShape = RoundedCornerShape(WenjiRadius.Lg)
+        Surface(
+            onClick = onCopy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 2.dp,
+                    shape = cardShape,
+                    ambientColor = Color(0x0D171A24),
+                    spotColor = Color(0x0D171A24)
+                ),
+            shape = cardShape,
+            color = SurfaceCard,
+            border = BorderStroke(1.dp, BorderDefault)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(WenjiRadius.Sm))
+                        .background(StatusSuccessBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = WenjiIcons.WeChat,
+                        contentDescription = null,
+                        tint = StatusSuccess,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "技术支持微信：$wechatId",
+                        style = WenjiTextStyles.CaptionBold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "配置遇阻或反馈建议，欢迎联系",
+                        style = WenjiTextStyles.LabelBadge,
+                        color = TextSecondary
+                    )
+                }
+                Surface(
+                    onClick = onCopy,
+                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                    color = BrandPrimaryTint
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = WenjiIcons.Copy,
+                            contentDescription = null,
+                            tint = BrandPrimary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "复制",
+                            style = WenjiTextStyles.CaptionBold,
+                            color = BrandPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private enum class StepBadgeState { Done, Danger, Warning }
+
+    @Composable
     private fun GuideStepCard(
         stepTitle: String,
         description: String,
         statusText: String,
-        isDone: Boolean,
+        badgeState: StepBadgeState,
         buttonText: String?,
         onAction: (() -> Unit)?
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        val cardShape = RoundedCornerShape(WenjiRadius.Lg)
+        val borderColor = if (badgeState == StepBadgeState.Danger) BrandPrimaryBorder else BorderDefault
+        val (badgeBg, badgeFg) = when (badgeState) {
+            StepBadgeState.Done -> StatusSuccessBg to StatusSuccess
+            StepBadgeState.Danger -> StatusDangerBg to StatusDanger
+            StepBadgeState.Warning -> StatusWarningBg to StatusWarning
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 2.dp,
+                    shape = cardShape,
+                    ambientColor = Color(0x0D171A24),
+                    spotColor = Color(0x0D171A24)
+                ),
+            shape = cardShape,
+            color = SurfaceCard,
+            border = BorderStroke(1.dp, borderColor)
         ) {
             Column(
                 modifier = Modifier
@@ -1922,46 +2443,349 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text(
                         text = stepTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = WenjiTextStyles.BodyBold,
+                        color = TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isDone) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.errorContainer
+                        shape = RoundedCornerShape(WenjiRadius.Xs),
+                        color = badgeBg
                     ) {
                         Text(
                             text = statusText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isDone) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            style = WenjiTextStyles.LabelBadge,
+                            color = badgeFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = WenjiTextStyles.CaptionRegular,
+                    color = TextSecondary
                 )
                 if (buttonText != null && onAction != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        if (isDone) {
-                            TextButton(onClick = onAction) { Text("查看设置") }
-                        } else {
-                            Button(
-                                onClick = onAction,
-                                shape = RoundedCornerShape(20.dp),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
-                            ) {
-                                Text(buttonText)
+                        when (badgeState) {
+                            StepBadgeState.Done -> {
+                                Text(
+                                    text = "查看设置",
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = TextSecondary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(WenjiRadius.Sm))
+                                        .clickable { onAction() }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
+                            StepBadgeState.Warning -> {
+                                Surface(
+                                    onClick = onAction,
+                                    shape = RoundedCornerShape(WenjiRadius.Pill),
+                                    color = BrandPrimaryTint
+                                ) {
+                                    Text(
+                                        text = buttonText,
+                                        style = WenjiTextStyles.CaptionBold,
+                                        color = BrandPrimaryDark,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            StepBadgeState.Danger -> {
+                                Surface(
+                                    onClick = onAction,
+                                    shape = RoundedCornerShape(WenjiRadius.Pill),
+                                    color = BrandPrimary
+                                ) {
+                                    Text(
+                                        text = buttonText,
+                                        style = WenjiTextStyles.CaptionBold,
+                                        color = TextOnPrimary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // 弹窗组件（06A 详情 / 06B 修改与删除确认）
+    // =========================================================================
+
+    @Composable
+    private fun AlarmDetailAndEditDialog(
+        alarm: DateAlarm,
+        onDismiss: () -> Unit,
+        onSaveEdit: (DateAlarm) -> Unit,
+        onRestore: () -> Unit,
+        onRequestDelete: () -> Unit
+    ) {
+        val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDateTime()
+        val formatted = if (alarm.isRecordOnly) {
+            dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+        } else {
+            dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
+        }
+        val inTrash = alarm.deletedAtMillis != null
+        val isUpcoming = !inTrash && !alarm.isRecordOnly && alarm.enabled && alarm.triggerAtMillis > System.currentTimeMillis()
+        val canEdit = !inTrash && (isUpcoming || alarm.isRecordOnly)
+
+        var isEditing by remember(alarm.id) { mutableStateOf(false) }
+        var editText by remember(alarm.id) { mutableStateOf(alarm.title) }
+        var editError by remember(alarm.id) { mutableStateOf<String?>(null) }
+
+        Dialog(onDismissRequest = onDismiss) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(WenjiRadius.Xl),
+                color = SurfaceCard,
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = when {
+                                isEditing -> if (alarm.isRecordOnly) "修改事件内容" else "修改提醒内容"
+                                inTrash -> "回收站记录详情"
+                                alarm.isRecordOnly -> "事件记录详情"
+                                else -> "提醒详情"
+                            },
+                            style = WenjiTextStyles.ModalTitle,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = if (isEditing) {
+                                if (alarm.isRecordOnly) "$formatted（日期不可修改）" else "$formatted（时间不可修改）"
+                            } else {
+                                "$formatted · 来源：${alarm.source}"
+                            },
+                            style = WenjiTextStyles.CaptionBold,
+                            color = BrandPrimary
+                        )
+                    }
+
+                    if (isEditing) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(WenjiRadius.Md))
+                                    .background(SurfaceBg)
+                                    .border(
+                                        1.5.dp,
+                                        if (editError != null) StatusDanger else BrandPrimary,
+                                        RoundedCornerShape(WenjiRadius.Md)
+                                    )
+                                    .padding(12.dp)
+                            ) {
+                                BasicTextField(
+                                    value = editText,
+                                    onValueChange = {
+                                        editText = it.take(MAX_TITLE_LENGTH)
+                                        editError = null
+                                    },
+                                    textStyle = WenjiTextStyles.BodyMedium.copy(color = TextPrimary),
+                                    cursorBrush = SolidColor(BrandPrimary),
+                                    minLines = 3,
+                                    maxLines = 6,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            editError?.let { err ->
+                                Text(text = err, style = WenjiTextStyles.CaptionRegular, color = StatusDanger)
+                            }
+                        }
+                    } else {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            shape = RoundedCornerShape(WenjiRadius.Md),
+                            color = SurfaceBg
+                        ) {
+                            Text(
+                                text = ShareTextParser.convertWeChatEmojis(alarm.title),
+                                style = WenjiTextStyles.BodyMedium,
+                                color = TextPrimary,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+
+                    // 语义化操作按钮行
+                    if (isEditing) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "取消",
+                                style = WenjiTextStyles.BodyMedium,
+                                color = TextSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(WenjiRadius.Sm))
+                                    .clickable {
+                                        editText = alarm.title
+                                        editError = null
+                                        isEditing = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                            Surface(
+                                onClick = {
+                                    val trimmed = editText.trim()
+                                    if (trimmed.isEmpty()) {
+                                        editError = "提醒内容不能为空"
+                                        return@Surface
+                                    }
+                                    onSaveEdit(alarm.copy(title = trimmed))
+                                },
+                                shape = RoundedCornerShape(WenjiRadius.Pill),
+                                color = BrandPrimary
+                            ) {
+                                Text(
+                                    text = "保存",
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = TextOnPrimary,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (inTrash) {
+                                Text(
+                                    text = "恢复闹钟",
+                                    style = WenjiTextStyles.BodyBold,
+                                    color = BrandPrimary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(WenjiRadius.Sm))
+                                        .clickable { onRestore() }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "删除",
+                                    style = WenjiTextStyles.BodyBold,
+                                    color = StatusDanger,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(WenjiRadius.Sm))
+                                        .clickable { onRequestDelete() }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (canEdit) {
+                                    Surface(
+                                        onClick = {
+                                            editText = alarm.title
+                                            editError = null
+                                            isEditing = true
+                                        },
+                                        shape = RoundedCornerShape(WenjiRadius.Sm),
+                                        color = BrandPrimaryTint
+                                    ) {
+                                        Text(
+                                            text = "修改",
+                                            style = WenjiTextStyles.CaptionBold,
+                                            color = BrandPrimary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                                    color = SurfaceVariant
+                                ) {
+                                    Text(
+                                        text = "关闭",
+                                        style = WenjiTextStyles.CaptionBold,
+                                        color = TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun WenjiConfirmDialog(
+        title: String,
+        message: String,
+        confirmText: String,
+        isDanger: Boolean = false,
+        onDismiss: () -> Unit,
+        onConfirm: () -> Unit
+    ) {
+        Dialog(onDismissRequest = onDismiss) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(WenjiRadius.Xl),
+                color = SurfaceCard,
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(text = title, style = WenjiTextStyles.ModalTitle, color = TextPrimary)
+                    Text(text = message, style = WenjiTextStyles.CaptionRegular, color = TextSecondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "取消",
+                            style = WenjiTextStyles.BodyMedium,
+                            color = TextSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(WenjiRadius.Sm))
+                                .clickable { onDismiss() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                        Surface(
+                            onClick = onConfirm,
+                            shape = RoundedCornerShape(WenjiRadius.Pill),
+                            color = if (isDanger) StatusDanger else BrandPrimary
+                        ) {
+                            Text(
+                                text = confirmText,
+                                style = WenjiTextStyles.CaptionBold,
+                                color = TextOnPrimary,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                            )
                         }
                     }
                 }

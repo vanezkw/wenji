@@ -10,7 +10,7 @@ class BootReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         AlarmStore(context)
             .getAll()
-            .filter { it.enabled && it.triggerAtMillis > now }
+            .filter { !it.isRecordOnly && it.enabled && it.triggerAtMillis > now }
             .forEach { AlarmScheduler.schedule(context, it) }
     }
 }

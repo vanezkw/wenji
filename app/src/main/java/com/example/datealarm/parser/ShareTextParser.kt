@@ -5,11 +5,14 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
 data class ParsedReminder(
     val title: String,
-    val dateTime: LocalDateTime
+    val dateTime: LocalDateTime,
+    val hasDetectedTime: Boolean = false,
+    val detectedSummary: String? = null
 ) {
     fun toEpochMillis(): Long = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
@@ -150,24 +153,91 @@ object ShareTextParser {
 
     fun parse(rawText: String, now: LocalDateTime = LocalDateTime.now()): ParsedReminder {
         val text = convertWeChatEmojis(rawText.trim())
-        var targetDate: LocalDate = now.toLocalDate().plusDays(1)
+        val today = now.toLocalDate()
+        var targetDate: LocalDate = today.plusDays(1)
         var hour = 9
         var minute = 0
+        var dateDetected = false
+        var timeDetected = false
+
+        // 1. 优先识别相对倒计时（如「半小时后」「30分钟后」「2小时后」）
+        val relMinMatch = Regex("(\\d{1,3})\\s*分钟后").find(text)
+        val relHourMatch = Regex("(\\d{1,2})\\s*(?:个)?小时后").find(text)
+        if (text.contains("半小时后") || text.contains("半个小时后")) {
+            val dt = roundToNearest5Min(now.plusMinutes(30))
+            return ParsedReminder(
+                title = text.ifEmpty { "日程强提醒" },
+                dateTime = dt,
+                hasDetectedTime = true,
+                detectedSummary = formatSummary(dt, today)
+            )
+        } else if (relMinMatch != null) {
+            val mins = relMinMatch.groupValues[1].toLongOrNull()?.coerceIn(1, 720) ?: 10L
+            val dt = roundToNearest5Min(now.plusMinutes(mins))
+            return ParsedReminder(
+                title = text.ifEmpty { "日程强提醒" },
+                dateTime = dt,
+                hasDetectedTime = true,
+                detectedSummary = formatSummary(dt, today)
+            )
+        } else if (relHourMatch != null) {
+            val hrs = relHourMatch.groupValues[1].toLongOrNull()?.coerceIn(1, 72) ?: 1L
+            val dt = roundToNearest5Min(now.plusHours(hrs))
+            return ParsedReminder(
+                title = text.ifEmpty { "日程强提醒" },
+                dateTime = dt,
+                hasDetectedTime = true,
+                detectedSummary = formatSummary(dt, today)
+            )
+        }
+
+        // 2. 识别日期（明确月日 / 相对天 / 星期）
+        val explicitCnDate = Regex("(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})[日号]").find(text)
+        val relDaysMatch = Regex("(\\d{1,2})\\s*天后").find(text)
+        val nextWeekMatch = Regex("下(?:周|星期)([一二三四五六日天])").find(text)
+        val thisWeekMatch = Regex("(?:本周|这周|周|星期)([一二三四五六日天])").find(text)
 
         when {
-            text.contains("今晚") || text.contains("今天") -> targetDate = now.toLocalDate()
-            text.contains("明天") -> targetDate = now.toLocalDate().plusDays(1)
-            text.contains("后天") -> targetDate = now.toLocalDate().plusDays(2)
-            else -> {
-                val nextWeekMatch = Regex("下周([一二三四五六日天])").find(text)
-                if (nextWeekMatch != null) {
-                    val dow = weekMap[nextWeekMatch.groupValues[1][0]] ?: DayOfWeek.MONDAY
-                    val nextMonday = now.toLocalDate().with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-                    targetDate = nextMonday.plusDays((dow.value - 1).toLong())
+            explicitCnDate != null -> {
+                val y = explicitCnDate.groupValues[1].toIntOrNull()
+                val m = explicitCnDate.groupValues[2].toInt().coerceIn(1, 12)
+                val d = explicitCnDate.groupValues[3].toInt().coerceIn(1, 31)
+                val candidate = runCatching {
+                    val yr = y ?: today.year
+                    var ld = LocalDate.of(yr, m, d.coerceAtMost(LocalDate.of(yr, m, 1).lengthOfMonth()))
+                    if (y == null && ld.isBefore(today)) ld = ld.plusYears(1)
+                    ld
+                }.getOrNull()
+                if (candidate != null) {
+                    targetDate = candidate
+                    dateDetected = true
                 }
+            }
+            text.contains("大后天") -> { targetDate = today.plusDays(3); dateDetected = true }
+            text.contains("后天") -> { targetDate = today.plusDays(2); dateDetected = true }
+            text.contains("明天") || text.contains("明早") || text.contains("明晚") -> { targetDate = today.plusDays(1); dateDetected = true }
+            text.contains("今晚") || text.contains("今天") || text.contains("今早") -> { targetDate = today; dateDetected = true }
+            relDaysMatch != null -> {
+                val days = relDaysMatch.groupValues[1].toLongOrNull()?.coerceIn(1, 89) ?: 1L
+                targetDate = today.plusDays(days)
+                dateDetected = true
+            }
+            nextWeekMatch != null -> {
+                val dow = weekMap[nextWeekMatch.groupValues[1][0]] ?: DayOfWeek.MONDAY
+                val nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+                targetDate = nextMonday.plusDays((dow.value - 1).toLong())
+                dateDetected = true
+            }
+            thisWeekMatch != null -> {
+                val dow = weekMap[thisWeekMatch.groupValues[1][0]] ?: DayOfWeek.MONDAY
+                var candidate = today.with(TemporalAdjusters.nextOrSame(dow))
+                if (candidate == today && now.hour >= 22) candidate = candidate.plusWeeks(1)
+                targetDate = candidate
+                dateDetected = true
             }
         }
 
+        // 3. 识别具体时间点（HH:mm / H点半 / H点M分 / 下午 / 晚上）
         val timeMatch = Regex("(\\d{1,2})\\s*(?::|：|点)\\s*(半|\\d{1,2})?").find(text)
         if (timeMatch != null) {
             hour = timeMatch.groupValues[1].toInt().coerceIn(0, 23)
@@ -176,19 +246,50 @@ object ShareTextParser {
                 "" -> 0
                 else -> minPart.toInt().coerceIn(0, 59)
             }
-            val isPm = text.contains("下午") || text.contains("晚上") || text.contains("今晚")
+            val isPm = text.contains("下午") || text.contains("晚上") || text.contains("今晚") || text.contains("明晚") || text.contains("傍晚")
             if (isPm && hour in 1..11) hour += 12
+            timeDetected = true
+            // 仅说了具体时间点没说日期：若今天该时间还没过则定今天，已过则定明天
+            if (!dateDetected) {
+                val todayCandidate = LocalDateTime.of(today, LocalTime.of(hour, minute))
+                targetDate = if (todayCandidate.isAfter(now)) today else today.plusDays(1)
+            }
         } else {
             when {
-                text.contains("下午") -> hour = 14
-                text.contains("晚上") || text.contains("今晚") -> hour = 20
-                text.contains("中午") -> hour = 12
+                text.contains("下午") -> { hour = 14; timeDetected = true }
+                text.contains("晚上") || text.contains("今晚") || text.contains("明晚") -> { hour = 20; timeDetected = true }
+                text.contains("中午") -> { hour = 12; timeDetected = true }
+                text.contains("早上") || text.contains("上午") || text.contains("明早") || text.contains("今早") -> { hour = 9; timeDetected = true }
+            }
+            if (timeDetected && !dateDetected) {
+                val todayCandidate = LocalDateTime.of(today, LocalTime.of(hour, minute))
+                targetDate = if (todayCandidate.isAfter(now)) today else today.plusDays(1)
             }
         }
 
+        val hasDetected = dateDetected || timeDetected
+        val resultDt = LocalDateTime.of(targetDate, LocalTime.of(hour, minute))
         return ParsedReminder(
             title = text.ifEmpty { "日程强提醒" },
-            dateTime = LocalDateTime.of(targetDate, LocalTime.of(hour, minute))
+            dateTime = resultDt,
+            hasDetectedTime = hasDetected,
+            detectedSummary = if (hasDetected) formatSummary(resultDt, today) else null
         )
+    }
+
+    private fun roundToNearest5Min(dt: LocalDateTime): LocalDateTime {
+        val rem = dt.minute % 5
+        val adj = if (rem == 0) dt else dt.plusMinutes((5 - rem).toLong())
+        return adj.withSecond(0).withNano(0)
+    }
+
+    private fun formatSummary(dt: LocalDateTime, today: LocalDate): String {
+        val prefix = when (dt.toLocalDate()) {
+            today -> "今天"
+            today.plusDays(1) -> "明天"
+            today.plusDays(2) -> "后天"
+            else -> dt.format(DateTimeFormatter.ofPattern("M月d日"))
+        }
+        return "$prefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
     }
 }

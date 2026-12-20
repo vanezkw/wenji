@@ -42,7 +42,8 @@ class AlarmStore(context: Context) {
                         enabled = obj.optBoolean("enabled", true),
                         deletedAtMillis = deletedAt,
                         acknowledged = obj.optBoolean("acknowledged", false),
-                        snoozeCount = obj.optInt("snoozeCount", 0)
+                        snoozeCount = obj.optInt("snoozeCount", 0),
+                        isRecordOnly = obj.optBoolean("isRecordOnly", false)
                     )
                 )
             }
@@ -78,7 +79,11 @@ class AlarmStore(context: Context) {
         var restored: DateAlarm? = null
         val updated = getAllRaw().map { item ->
             if (item.id == id) {
-                val next = item.copy(deletedAtMillis = null, enabled = true, snoozeCount = 0)
+                val next = item.copy(
+                    deletedAtMillis = null,
+                    enabled = !item.isRecordOnly,
+                    snoozeCount = 0
+                )
                 restored = next
                 next
             } else {
@@ -103,12 +108,38 @@ class AlarmStore(context: Context) {
         return newState
     }
 
+    fun dismissSnoozeEarly(id: Int): DateAlarm? {
+        var updatedItem: DateAlarm? = null
+        val now = System.currentTimeMillis()
+        val updated = getAllRaw().map { item ->
+            if (item.id == id) {
+                val next = item.copy(
+                    triggerAtMillis = minOf(item.triggerAtMillis, now),
+                    enabled = false,
+                    snoozeCount = 0
+                )
+                updatedItem = next
+                next
+            } else {
+                item
+            }
+        }
+        save(updated)
+        return updatedItem
+    }
+
     fun deletePermanently(id: Int) {
         save(getAllRaw().filterNot { it.id == id })
     }
 
     fun emptyTrash() {
         save(getAllRaw().filter { it.deletedAtMillis == null })
+    }
+
+    fun isAutoStartConfirmed(): Boolean = prefs.getBoolean("auto_start_confirmed", false)
+
+    fun setAutoStartConfirmed(confirmed: Boolean) {
+        prefs.edit().putBoolean("auto_start_confirmed", confirmed).apply()
     }
 
     private fun save(list: List<DateAlarm>) {
@@ -123,6 +154,7 @@ class AlarmStore(context: Context) {
                     put("enabled", item.enabled)
                     put("acknowledged", item.acknowledged)
                     put("snoozeCount", item.snoozeCount)
+                    put("isRecordOnly", item.isRecordOnly)
                     if (item.deletedAtMillis != null) {
                         put("deletedAtMillis", item.deletedAtMillis)
                     } else {

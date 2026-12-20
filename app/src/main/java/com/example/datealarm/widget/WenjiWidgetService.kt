@@ -37,7 +37,7 @@ private class WenjiWidgetFactory(
 
     private fun loadData() {
         val now = System.currentTimeMillis()
-        items = AlarmStore(context).getAll().filter { it.triggerAtMillis > now }
+        items = AlarmStore(context).getAll().filter { !it.isRecordOnly && it.enabled && it.triggerAtMillis > now }
     }
 
     override fun onDestroy() {

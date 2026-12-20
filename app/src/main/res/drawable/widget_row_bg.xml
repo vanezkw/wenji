@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <!-- 72% 柔和半透行底板，兼顾通透感与文字对比度 -->
-    <solid android:color="#B8FFFFFF" />
-    <corners android:radius="8dp" />
+    <!-- 78% 柔和半透纯白单行卡片，radius/md 14dp -->
+    <solid android:color="#C7FFFFFF" />
+    <corners android:radius="14dp" />
 </shape>

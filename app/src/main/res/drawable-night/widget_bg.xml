@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 闻记 2.1 深色壁纸/暗黑模式 Dark Glass 磨砂底板：76% 深炭灰 + 24dp 圆角 -->
+    <solid android:color="#C218191C" />
+    <corners android:radius="24dp" />
+    <stroke android:width="1dp" android:color="#29FFFFFF" />
+</shape>
