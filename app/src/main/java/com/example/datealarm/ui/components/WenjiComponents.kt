@@ -326,8 +326,10 @@ fun WenjiDateTimeWheelPicker(
     modifier: Modifier = Modifier
 ) {
     val today = remember { LocalDate.now() }
-    val daysCount = 90
+    val daysCount = 365
     val mdFmt = remember { DateTimeFormatter.ofPattern("M/d") }
+    val cnMdFmt = remember { DateTimeFormatter.ofPattern("M月d日") }
+    val nextYearFmt = remember { DateTimeFormatter.ofPattern("yy年M月d日") }
     val dateLabels = remember(today) {
         List(daysCount) { idx ->
             val d = today.plusDays(idx.toLong())
@@ -336,7 +338,7 @@ fun WenjiDateTimeWheelPicker(
                 0 -> "今天 $shortMd"
                 1 -> "明天 $shortMd"
                 2 -> "后天 $shortMd"
-                else -> d.format(DateTimeFormatter.ofPattern("M月d日"))
+                else -> if (d.year == today.year) d.format(cnMdFmt) else d.format(nextYearFmt)
             }
         }
     }

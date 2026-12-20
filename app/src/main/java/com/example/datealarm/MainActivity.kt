@@ -346,7 +346,7 @@ class MainActivity : ComponentActivity() {
                     while (entry != null) {
                         if (!entry.isDirectory && entry.name.endsWith(".txt", ignoreCase = true)) {
                             val bytes = readBoundedBytes(zis, maxBytes = 64 * 1024)
-                            val decoded = cleanWeChatChatTranscript(decodeTextBytes(bytes))
+                            val decoded = ShareTextParser.cleanWeChatChatTranscript(decodeTextBytes(bytes))
                             if (decoded.isNotEmpty()) {
                                 parts.add(decoded)
                             }
@@ -358,27 +358,6 @@ class MainActivity : ComponentActivity() {
             }
             parts.joinToString("\n").takeIf { it.isNotBlank() }
         }.getOrNull()
-    }
-
-    private fun cleanWeChatChatTranscript(raw: String): String {
-        val dividerRegex = Regex("^[—\\-=*_]{3,}.*$")
-        val senderLineRegex = Regex("^[·•・●▪.]\\s*\\S.*$")
-        val timestampLineRegex = Regex(
-            "^(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?(\\s+\\d{1,2}:\\d{2}(:\\d{2})?)?|\\d{1,2}[-/.月]\\d{1,2}日?\\s+\\d{1,2}:\\d{2}(:\\d{2})?)$"
-        )
-        val mediaPlaceholderRegex = Regex(
-            "^[\\[【](图片|视频|视频通话|语音|语音通话|动画表情|表情包|文件|位置|名片|个人名片|链接|小程序|音乐|转账|聊天记录|合并转发的聊天记录|视频号|直播|通话|不支持的消息类型|引用消息)[^\\]】]*[\\]】].*$"
-        )
-        return raw.lineSequence()
-            .map { it.trim() }
-            .filter { line ->
-                line.isNotEmpty() &&
-                    !dividerRegex.matches(line) &&
-                    !senderLineRegex.matches(line) &&
-                    !timestampLineRegex.matches(line) &&
-                    !mediaPlaceholderRegex.matches(line)
-            }
-            .joinToString("\n")
     }
 
     private fun readSmallTextStream(uri: Uri): String? {
@@ -427,21 +406,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyParsedText(rawText: String, sourceLabel: String) {
-        val parsed = ShareTextParser.parse(rawText)
-        titleState = parsed.title.take(MAX_TITLE_LENGTH)
         val now = LocalDateTime.now()
+        val parsed = ShareTextParser.parse(rawText, now = now, preferFuture = !addRecordOnlyMode)
+        titleState = parsed.title.take(MAX_TITLE_LENGTH)
         userManuallyPickedTime = false
         if (addRecordOnlyMode) {
-            if (parsed.hasDetectedTime && !parsed.dateTime.isAfter(now)) {
-                dateTimeState = parsed.dateTime
-                detectedTimeHintState = parsed.detectedSummary
+            if (parsed.hasDetectedTime && !parsed.dateTime.toLocalDate().isAfter(now.toLocalDate())) {
+                dateTimeState = LocalDateTime.of(parsed.dateTime.toLocalDate(), dateTimeState.toLocalTime())
+                val d = parsed.dateTime.toLocalDate()
+                val today = now.toLocalDate()
+                detectedTimeHintState = when (d) {
+                    today -> "今天"
+                    today.minusDays(1) -> "昨天"
+                    today.minusDays(2) -> "前天"
+                    else -> d.format(DateTimeFormatter.ofPattern("M月d日"))
+                }
             } else {
                 detectedTimeHintState = null
             }
         } else {
             if (parsed.hasDetectedTime && parsed.dateTime.isAfter(now)) {
-                dateTimeState = roundUpTo5Min(parsed.dateTime)
-                detectedTimeHintState = parsed.detectedSummary
+                val aligned = roundUpTo5Min(parsed.dateTime)
+                dateTimeState = aligned
+                detectedTimeHintState = ShareTextParser.formatSummary(aligned, now.toLocalDate())
             } else {
                 dateTimeState = roundUpTo5Min(now.plusMinutes(10))
                 detectedTimeHintState = null
@@ -459,7 +446,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         applyParsedText(clipText, "剪贴板")
-        val hint = detectedTimeHintState?.let { "已识别：$it" } ?: "已粘贴剪贴板内容"
+        val hint = detectedTimeHintState?.let { "已识别：$it" } ?: "已粘贴内容（未检测到具体提醒时间）"
         Toast.makeText(this, hint, Toast.LENGTH_SHORT).show()
     }
 
@@ -591,7 +578,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 主品牌橙 FAB：新建提醒
+                        // 主品牌橙 FAB：设提醒
                         val primaryFabShape = RoundedCornerShape(WenjiRadius.Lg)
                         Surface(
                             onClick = {
@@ -618,7 +605,7 @@ class MainActivity : ComponentActivity() {
                                     tint = TextOnPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Text("新建提醒", style = WenjiTextStyles.BodyBold, color = TextOnPrimary)
+                                Text("设提醒", style = WenjiTextStyles.BodyBold, color = TextOnPrimary)
                             }
                         }
                     }
@@ -665,96 +652,6 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // App 内正在响铃横幅（01D）
-                AlarmAudioService.activeRingingState?.let { ringing ->
-                    val canSnooze = ringing.snoozeCount < AlarmScheduler.MAX_SNOOZE_COUNT
-                    val bannerShape = RoundedCornerShape(WenjiRadius.Lg)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = bannerShape,
-                                ambientColor = BrandPrimary.copy(alpha = 0.35f),
-                                spotColor = BrandPrimary.copy(alpha = 0.35f)
-                            ),
-                        shape = bannerShape,
-                        color = BrandPrimary
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = WenjiIcons.Bell,
-                                    contentDescription = null,
-                                    tint = TextOnPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "正在响铃：${ringing.title}",
-                                    style = WenjiTextStyles.BodyBold,
-                                    color = TextOnPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                            ) {
-                                if (canSnooze) {
-                                    Surface(
-                                        onClick = {
-                                            startService(Intent(this@MainActivity, AlarmAudioService::class.java).apply {
-                                                action = AlarmAudioService.ACTION_SNOOZE_5M
-                                                putExtra(AlarmScheduler.EXTRA_ALARM_ID, ringing.alarmId)
-                                                putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, ringing.title)
-                                                putExtra(AlarmScheduler.EXTRA_ALARM_SOURCE, ringing.source)
-                                                putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, ringing.snoozeCount)
-                                            })
-                                            refreshAlarms()
-                                        },
-                                        shape = RoundedCornerShape(WenjiRadius.Sm),
-                                        color = TextOnPrimary.copy(alpha = 0.22f)
-                                    ) {
-                                        Text(
-                                            text = "延迟5分钟 (${ringing.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT})",
-                                            style = WenjiTextStyles.CaptionBold,
-                                            color = TextOnPrimary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = {
-                                        startService(Intent(this@MainActivity, AlarmAudioService::class.java).apply {
-                                            action = AlarmAudioService.ACTION_STOP
-                                        })
-                                        refreshAlarms()
-                                    },
-                                    shape = RoundedCornerShape(WenjiRadius.Sm),
-                                    color = SurfaceCard
-                                ) {
-                                    Text(
-                                        text = "关闭闹钟",
-                                        style = WenjiTextStyles.CaptionBold,
-                                        color = BrandPrimary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
                 Box(modifier = Modifier.weight(1f)) {
                     when (selectedTab) {
@@ -766,7 +663,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 新建提醒 / 记事件 底部抽屉（02A / 02B）
+        // 设提醒 / 记事件 底部抽屉（02A / 02B）
         if (showAddSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
@@ -1100,7 +997,7 @@ class MainActivity : ComponentActivity() {
                             Text(
                                 text = when (filterIndex) {
                                     2 -> "删除的提醒会在这里保留 7 天，随时可以恢复"
-                                    else -> "点击右下角「新建提醒」或「记事件」快速添加"
+                                    else -> "点击右下角「设提醒」或「记事件」快速添加"
                                 },
                                 style = WenjiTextStyles.CaptionRegular,
                                 color = TextSecondary
@@ -1394,7 +1291,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // =========================================================================
-    // 模块 02 · 新建提醒 / 记事件 底部抽屉（02A / 02B）
+    // 模块 02 · 设提醒 / 记事件 底部抽屉（02A / 02B）
     // =========================================================================
 
     @Composable
@@ -1423,7 +1320,7 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (addRecordOnlyMode) "记事件" else "新建提醒",
+                        text = if (addRecordOnlyMode) "记事件" else "设提醒",
                         style = WenjiTextStyles.ModalTitle,
                         color = TextPrimary
                     )
@@ -1504,13 +1401,14 @@ class MainActivity : ComponentActivity() {
                                 val clipped = raw.take(MAX_TITLE_LENGTH)
                                 titleState = clipped
                                 errorHintState = null
-                                // 手动输入实时智能识别（仅新建提醒模式且用户未手动改滚轮）
+                                // 手动输入实时智能识别（仅设提醒模式且用户未手动改滚轮）
                                 if (!addRecordOnlyMode && !userManuallyPickedTime) {
-                                    val parsed = ShareTextParser.parse(clipped)
                                     val now = LocalDateTime.now()
+                                    val parsed = ShareTextParser.parse(clipped, now = now, preferFuture = true)
                                     if (parsed.hasDetectedTime && parsed.dateTime.isAfter(now)) {
-                                        dateTimeState = roundUpTo5Min(parsed.dateTime)
-                                        detectedTimeHintState = parsed.detectedSummary
+                                        val aligned = roundUpTo5Min(parsed.dateTime)
+                                        dateTimeState = aligned
+                                        detectedTimeHintState = ShareTextParser.formatSummary(aligned, now.toLocalDate())
                                     } else {
                                         detectedTimeHintState = null
                                     }
@@ -1677,7 +1575,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (addRecordOnlyMode) "保存到日志" else "保存日期强闹钟",
+                        text = "保存",
                         style = WenjiTextStyles.CardTitle,
                         color = TextOnPrimary
                     )
