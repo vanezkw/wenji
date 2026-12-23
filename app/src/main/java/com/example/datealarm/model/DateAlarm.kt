@@ -9,5 +9,6 @@ data class DateAlarm(
     val deletedAtMillis: Long? = null,
     val acknowledged: Boolean = false,
     val snoozeCount: Int = 0,
-    val isRecordOnly: Boolean = false
+    val isRecordOnly: Boolean = false,
+    val archived: Boolean = false
 )

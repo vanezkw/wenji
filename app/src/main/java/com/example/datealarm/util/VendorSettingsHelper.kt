@@ -1,5 +1,6 @@
 package com.example.datealarm.util
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -9,29 +10,79 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import com.example.datealarm.alarm.AlarmAudioService
 import com.example.datealarm.alarm.AlarmScheduler
+
+enum class DeviceVendor {
+    COLOROS,
+    HYPEROS,
+    ORIGINOS,
+    HARMONYOS,
+    SAMSUNG,
+    GENERIC
+}
 
 data class PermissionStatus(
     val notificationsEnabled: Boolean,
     val exactAlarmEnabled: Boolean,
     val fullScreenIntentEnabled: Boolean,
-    val batteryOptimizationIgnored: Boolean
+    val batteryOptimizationIgnored: Boolean,
+    val vendor: DeviceVendor = VendorSettingsHelper.detectVendor()
 ) {
+    val needsExactAlarmCheck: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val needsFullScreenIntentCheck: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+    private val activeChecks: List<Boolean>
+        get() = buildList {
+            add(notificationsEnabled)
+            if (needsExactAlarmCheck) add(exactAlarmEnabled)
+            if (needsFullScreenIntentCheck) add(fullScreenIntentEnabled)
+            add(batteryOptimizationIgnored)
+        }
+
+    val totalCount: Int
+        get() = activeChecks.size
+
     val missingCount: Int
-        get() = listOf(
-            notificationsEnabled,
-            exactAlarmEnabled,
-            fullScreenIntentEnabled,
-            batteryOptimizationIgnored
-        ).count { !it }
+        get() = activeChecks.count { !it }
 }
 
 object VendorSettingsHelper {
+    fun detectVendor(): DeviceVendor {
+        val brand = "${Build.BRAND} ${Build.MANUFACTURER}".lowercase()
+        return when {
+            brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme") -> DeviceVendor.COLOROS
+            brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco") -> DeviceVendor.HYPEROS
+            brand.contains("vivo") || brand.contains("iqoo") -> DeviceVendor.ORIGINOS
+            brand.contains("huawei") || brand.contains("honor") -> DeviceVendor.HARMONYOS
+            brand.contains("samsung") -> DeviceVendor.SAMSUNG
+            else -> DeviceVendor.GENERIC
+        }
+    }
+
+    fun vendorDisplayName(vendor: DeviceVendor = detectVendor()): String = when (vendor) {
+        DeviceVendor.COLOROS -> "OPPO / 一加（ColorOS）"
+        DeviceVendor.HYPEROS -> "小米 / 红米（HyperOS / MIUI）"
+        DeviceVendor.ORIGINOS -> "vivo / iQOO（OriginOS）"
+        DeviceVendor.HARMONYOS -> "华为 / 荣耀（HarmonyOS / MagicOS）"
+        DeviceVendor.SAMSUNG -> "三星（One UI）"
+        DeviceVendor.GENERIC -> "标准 Android"
+    }
     fun checkStatus(context: Context): PermissionStatus {
-        val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        AlarmAudioService.ensureNotificationChannel(context)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val alarmChannel = nm.getNotificationChannel(AlarmAudioService.CHANNEL_ID)
+        val channelReady = alarmChannel == null ||
+            (alarmChannel.importance >= NotificationManager.IMPORTANCE_HIGH &&
+                alarmChannel.lockscreenVisibility != Notification.VISIBILITY_SECRET)
+        val notificationsEnabled =
+            NotificationManagerCompat.from(context).areNotificationsEnabled() && channelReady
         val exactAlarmEnabled = AlarmScheduler.canScheduleExact(context)
         val fullScreenIntentEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+            nm.canUseFullScreenIntent()
         } else {
             true
         }
@@ -47,6 +98,18 @@ object VendorSettingsHelper {
     }
 
     fun openNotificationSettings(context: Context) {
+        AlarmAudioService.ensureNotificationChannel(context)
+        val appEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (appEnabled) {
+            val channelIntent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, AlarmAudioService.CHANNEL_ID)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(channelIntent); true }.getOrDefault(false)) {
+                return
+            }
+        }
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -64,6 +127,39 @@ object VendorSettingsHelper {
         } else {
             openAppDetails(context)
         }
+    }
+
+    fun openAlarmChannelSettings(context: Context) {
+        AlarmAudioService.ensureNotificationChannel(context)
+        val channelIntent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, AlarmAudioService.CHANNEL_ID)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(channelIntent); true }.getOrDefault(false)) {
+            return
+        }
+        openNotificationSettings(context)
+    }
+
+    fun openMiuiOtherPermissions(context: Context) {
+        val intent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            putExtra("extra_pkgname", context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        launchOrFallback(context, intent)
+    }
+
+    fun openVivoPermissions(context: Context) {
+        val intent = Intent().apply {
+            component = ComponentName(
+                "com.vivo.permissionmanager",
+                "com.vivo.permissionmanager.activity.SoftPermissionDetailActivity"
+            )
+            putExtra("packagename", context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        launchOrFallback(context, intent)
     }
 
     fun openFullScreenIntentSettings(context: Context) {
@@ -135,18 +231,19 @@ object VendorSettingsHelper {
     }
 
     fun deviceBrandHint(): String {
-        val brand = Build.BRAND.lowercase()
-        return when {
-            brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme") ->
-                "OPPO / 一加（ColorOS）：① 耗电管理选「完全允许后台行为」；② 设置 → 应用 → 自启动 → 打开「闻记」"
-            brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco") ->
-                "小米 / 红米（HyperOS / MIUI）：建议开启「自启动」与「省电策略 → 无限制」"
-            brand.contains("huawei") || brand.contains("honor") ->
+        return when (detectVendor()) {
+            DeviceVendor.COLOROS ->
+                "OPPO / 一加（ColorOS）：① 开启「锁屏全屏提醒」；② 强提醒渠道开启锁屏与横幅通知；③ 耗电管理选「完全允许后台行为」并开启自启动"
+            DeviceVendor.HYPEROS ->
+                "小米 / 红米（HyperOS / MIUI）：建议开启「锁屏显示」「后台弹出界面」「自启动」与「省电策略 → 无限制」"
+            DeviceVendor.HARMONYOS ->
                 "华为 / 荣耀：建议在「应用启动管理」中关闭自动管理，开启「允许自启动」与「允许后台活动」"
-            brand.contains("vivo") || brand.contains("iqoo") ->
-                "vivo / iQOO：建议开启「允许自启动」与「允许后台高耗电」"
-            else ->
-                "建议在系统应用设置中关闭电池优化并允许后台自启动，防止划掉后台后漏响"
+            DeviceVendor.ORIGINOS ->
+                "vivo / iQOO：建议开启「锁屏显示」「后台弹出界面」「允许自启动」与「允许后台高耗电」"
+            DeviceVendor.SAMSUNG ->
+                "三星（One UI）：建议在电池设置中将「闻记」设为「不受限制」，并从休眠应用列表中排除"
+            DeviceVendor.GENERIC ->
+                "建议关闭电池优化并保持通知与精确闹钟权限开启，防止后台被冻结导致漏响"
         }
     }
 

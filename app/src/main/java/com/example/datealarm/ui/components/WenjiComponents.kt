@@ -29,10 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -317,7 +319,17 @@ private fun SnapWheelColumn(
 }
 
 /**
+ * 计算最早可选的未来 5 分钟整点槽位（禁止选择已经过去的时间）。
+ */
+fun earliestFutureSlot(now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+    val next = now.plusMinutes(1).withSecond(0).withNano(0)
+    val rem = next.minute % 5
+    return if (rem == 0) next else next.plusMinutes((5 - rem).toLong())
+}
+
+/**
  * 闻记 2.1 三列日期时间滚轮（02A）：带「日期 / 时 / 分」列头 + 底层纯白橙框高亮卡片。
+ * 自动过滤并禁止选择已经过去的日期、小时与分钟。
  */
 @Composable
 fun WenjiDateTimeWheelPicker(
@@ -325,16 +337,19 @@ fun WenjiDateTimeWheelPicker(
     onDateTimeChange: (LocalDateTime) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val earliest = remember(dateTime.toLocalDate()) { earliestFutureSlot() }
+    val minDate = earliest.toLocalDate()
     val today = remember { LocalDate.now() }
     val daysCount = 365
     val mdFmt = remember { DateTimeFormatter.ofPattern("M/d") }
     val cnMdFmt = remember { DateTimeFormatter.ofPattern("M月d日") }
     val nextYearFmt = remember { DateTimeFormatter.ofPattern("yy年M月d日") }
-    val dateLabels = remember(today) {
+    val dateLabels = remember(minDate, today) {
         List(daysCount) { idx ->
-            val d = today.plusDays(idx.toLong())
+            val d = minDate.plusDays(idx.toLong())
             val shortMd = d.format(mdFmt)
-            when (idx) {
+            val diffFromToday = ChronoUnit.DAYS.between(today, d).toInt()
+            when (diffFromToday) {
                 0 -> "今天 $shortMd"
                 1 -> "明天 $shortMd"
                 2 -> "后天 $shortMd"
@@ -342,15 +357,42 @@ fun WenjiDateTimeWheelPicker(
             }
         }
     }
-    val hourLabels = remember { List(24) { String.format("%02d时", it) } }
-    val minuteLabels = remember { List(12) { String.format("%02d分", it * 5) } }
 
-    val selectedDayIndex = ChronoUnit.DAYS.between(today, dateTime.toLocalDate())
+    val clampedDateTime = if (dateTime.isBefore(earliest)) earliest else dateTime
+    val selectedDayIndex = ChronoUnit.DAYS.between(minDate, clampedDateTime.toLocalDate())
         .toInt()
         .coerceIn(0, daysCount - 1)
-    val selectedMinuteIndex = (dateTime.minute / 5).coerceIn(0, 11)
-    val latestDateTime by rememberUpdatedState(dateTime)
+    val isEarliestDay = clampedDateTime.toLocalDate() == minDate
+
+    val availableHours = remember(isEarliestDay, earliest.hour) {
+        val startHour = if (isEarliestDay) earliest.hour else 0
+        (startHour..23).toList()
+    }
+    val hourLabels = remember(availableHours) {
+        availableHours.map { String.format("%02d时", it) }
+    }
+    val selectedHourIndex = availableHours.indexOf(clampedDateTime.hour).coerceAtLeast(0)
+    val isEarliestHour = isEarliestDay && availableHours[selectedHourIndex] == earliest.hour
+
+    val availableMinutes = remember(isEarliestHour, earliest.minute) {
+        val startMin = if (isEarliestHour) earliest.minute else 0
+        (startMin..55 step 5).toList()
+    }
+    val minuteLabels = remember(availableMinutes) {
+        availableMinutes.map { String.format("%02d分", it) }
+    }
+    val alignedMin = (clampedDateTime.minute / 5) * 5
+    val selectedMinuteIndex = availableMinutes.indexOf(alignedMin).let { idx ->
+        if (idx >= 0) idx else 0
+    }
+
+    val latestDateTime by rememberUpdatedState(clampedDateTime)
     val latestOnDateTimeChange by rememberUpdatedState(onDateTimeChange)
+
+    fun clampToFuture(candidate: LocalDateTime): LocalDateTime {
+        val currentEarliest = earliestFutureSlot()
+        return if (candidate.isBefore(currentEarliest)) currentEarliest else candidate
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -423,30 +465,38 @@ fun WenjiDateTimeWheelPicker(
                         items = dateLabels,
                         selectedIndex = selectedDayIndex,
                         onIndexChanged = { newIdx ->
-                            val nextDate = today.plusDays(newIdx.toLong())
-                            latestOnDateTimeChange(LocalDateTime.of(nextDate, latestDateTime.toLocalTime()))
+                            val nextDate = minDate.plusDays(newIdx.toLong())
+                            latestOnDateTimeChange(
+                                clampToFuture(LocalDateTime.of(nextDate, latestDateTime.toLocalTime()))
+                            )
                         },
                         circular = false,
                         modifier = Modifier.weight(1.5f)
                     )
-                    SnapWheelColumn(
-                        items = hourLabels,
-                        selectedIndex = dateTime.hour,
-                        onIndexChanged = { newHour ->
-                            latestOnDateTimeChange(latestDateTime.withHour(newHour))
-                        },
-                        circular = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SnapWheelColumn(
-                        items = minuteLabels,
-                        selectedIndex = selectedMinuteIndex,
-                        onIndexChanged = { newMinIdx ->
-                            latestOnDateTimeChange(latestDateTime.withMinute(newMinIdx * 5))
-                        },
-                        circular = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    key(isEarliestDay, availableHours.firstOrNull()) {
+                        SnapWheelColumn(
+                            items = hourLabels,
+                            selectedIndex = selectedHourIndex,
+                            onIndexChanged = { newHourIdx ->
+                                val h = availableHours.getOrElse(newHourIdx) { availableHours.first() }
+                                latestOnDateTimeChange(clampToFuture(latestDateTime.withHour(h)))
+                            },
+                            circular = !isEarliestDay,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    key(isEarliestHour, availableMinutes.firstOrNull()) {
+                        SnapWheelColumn(
+                            items = minuteLabels,
+                            selectedIndex = selectedMinuteIndex,
+                            onIndexChanged = { newMinIdx ->
+                                val m = availableMinutes.getOrElse(newMinIdx) { availableMinutes.first() }
+                                latestOnDateTimeChange(clampToFuture(latestDateTime.withMinute(m)))
+                            },
+                            circular = !isEarliestHour,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -547,11 +597,18 @@ fun WenjiDatePickerDialog(
     onConfirm: (LocalDate) -> Unit
 ) {
     val today = remember { LocalDate.now() }
-    var tempSelected by remember(initialDate) {
-        mutableStateOf(if (initialDate.isAfter(today)) today else initialDate)
+    val clampedInitial = remember(initialDate, today) {
+        if (initialDate.isAfter(today)) today else initialDate
     }
-    var visibleMonth by remember(initialDate) {
-        mutableStateOf(YearMonth.from(tempSelected))
+    var tempSelectedEpochDay by rememberSaveable(clampedInitial.toEpochDay()) {
+        mutableStateOf(clampedInitial.toEpochDay())
+    }
+    val tempSelected = LocalDate.ofEpochDay(tempSelectedEpochDay)
+    var visibleMonthIso by rememberSaveable(clampedInitial.toEpochDay()) {
+        mutableStateOf(YearMonth.from(clampedInitial).toString())
+    }
+    val visibleMonth = remember(visibleMonthIso) {
+        runCatching { YearMonth.parse(visibleMonthIso) }.getOrDefault(YearMonth.from(tempSelected))
     }
     val currentMonth = remember(today) { YearMonth.from(today) }
     val canGoNext = visibleMonth.isBefore(currentMonth)
@@ -607,7 +664,7 @@ fun WenjiDatePickerDialog(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
-                            onClick = { visibleMonth = visibleMonth.minusMonths(1) },
+                            onClick = { visibleMonthIso = visibleMonth.minusMonths(1).toString() },
                             shape = RoundedCornerShape(WenjiRadius.Sm),
                             color = SurfaceBg
                         ) {
@@ -619,7 +676,7 @@ fun WenjiDatePickerDialog(
                             }
                         }
                         Surface(
-                            onClick = { if (canGoNext) visibleMonth = visibleMonth.plusMonths(1) },
+                            onClick = { if (canGoNext) visibleMonthIso = visibleMonth.plusMonths(1).toString() },
                             shape = RoundedCornerShape(WenjiRadius.Sm),
                             color = SurfaceBg
                         ) {
@@ -687,7 +744,7 @@ fun WenjiDatePickerDialog(
                                                         else -> Modifier
                                                     }
                                                 )
-                                                .clickable(enabled = !isFuture) { tempSelected = date },
+                                                .clickable(enabled = !isFuture) { tempSelectedEpochDay = date.toEpochDay() },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(

@@ -12,6 +12,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -41,7 +42,9 @@ data class RingingState(
 
 class AlarmAudioService : Service() {
     companion object {
-        const val CHANNEL_ID = "strong_date_alarm_channel_v2"
+        const val CHANNEL_ID = "strong_date_alarm_channel_v3"
+        private const val LEGACY_CHANNEL_ID_V2 = "strong_date_alarm_channel_v2"
+        private const val LEGACY_SERVICE_CHANNEL_ID = "wenji_alarm_service_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.example.datealarm.ACTION_STOP"
         const val ACTION_SNOOZE_5M = "com.example.datealarm.ACTION_SNOOZE_5M"
@@ -55,6 +58,33 @@ class AlarmAudioService : Service() {
 
         @Volatile
         var onAlarmsChanged: (() -> Unit)? = null
+
+        fun ensureNotificationChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID_V2)
+            manager.deleteNotificationChannel(LEGACY_SERVICE_CHANNEL_ID)
+            val silentSoundUri = Uri.parse(
+                "android.resource://${context.packageName}/${R.raw.alarm_channel_silent}"
+            )
+            val alarmAudioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val alarmChannel = NotificationChannel(
+                CHANNEL_ID,
+                "闻记强提醒闹钟",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "用于指定日期闹钟的主屏横幅与全屏强提醒"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+                enableLights(true)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 200, 300)
+                setSound(silentSoundUri, alarmAudioAttrs)
+            }
+            manager.createNotificationChannel(alarmChannel)
+        }
     }
 
     private var mediaPlayer: MediaPlayer? = null
@@ -108,6 +138,7 @@ class AlarmAudioService : Service() {
             stored?.snoozeCount ?: 0
         }
 
+        val wasAlreadyRinging = isRinging
         audioManager = getSystemService(AudioManager::class.java)
         val inCall = isInPhoneOrVoiceCall()
         currentInCall = inCall
@@ -122,13 +153,14 @@ class AlarmAudioService : Service() {
         activeRingingState = state
 
         createChannel()
-        if (!inCall) {
-            acquireScreenWakeLock()
+        acquireCpuWakeLock()
+        if (wasAlreadyRinging) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
         val notification = buildAlarmNotification(state, inCall)
         startForeground(NOTIFICATION_ID, notification)
 
-        // 非通话中：主动尝试拉起主屏幕全屏闹钟页（锁屏、前台或允许后台弹出时直接弹出；受限时由高优横幅兜底）
+        // 非通话中：尝试直接拉起全屏闹钟页（前台或系统允许时生效；锁屏场景主要由 USE_FULL_SCREEN_INTENT 触发）
         if (!inCall) {
             runCatching {
                 startActivity(buildFullScreenIntent(state))
@@ -302,6 +334,7 @@ class AlarmAudioService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setAutoCancel(false)
             .setContentIntent(fullScreenPendingIntent)
@@ -376,32 +409,16 @@ class AlarmAudioService : Service() {
     }
 
     private fun createChannel() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "闻记强提醒闹钟",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "用于指定日期闹钟的主屏横幅与全屏强提醒"
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 300, 200, 300)
-            setSound(null, null)
-        }
-        manager.createNotificationChannel(channel)
+        ensureNotificationChannel(this)
     }
 
-    @Suppress("DEPRECATION")
-    private fun acquireScreenWakeLock() {
+    private fun acquireCpuWakeLock() {
         releaseWakeLock()
         runCatching {
             val pm = getSystemService(PowerManager::class.java)
             wakeLock = pm.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
-                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                    PowerManager.ON_AFTER_RELEASE,
-                "wenji:AlarmWakeLock"
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "wenji:AlarmCpuWakeLock"
             ).apply {
                 setReferenceCounted(false)
                 acquire(60_000L)

@@ -40,11 +40,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,7 +68,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,12 +87,16 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.example.datealarm.alarm.AlarmAudioService
 import com.example.datealarm.alarm.AlarmScheduler
+import com.example.datealarm.data.AddFormDraft
 import com.example.datealarm.data.AlarmStore
+import com.example.datealarm.data.EditAlarmDraft
+import com.example.datealarm.data.InputDraft
 import com.example.datealarm.model.DateAlarm
 import com.example.datealarm.parser.ShareTextParser
 import com.example.datealarm.ui.components.WenjiDateOnlyWheelPicker
 import com.example.datealarm.ui.components.WenjiDatePickerDialog
 import com.example.datealarm.ui.components.WenjiDateTimeWheelPicker
+import com.example.datealarm.ui.components.earliestFutureSlot
 import com.example.datealarm.ui.components.WenjiIcons
 import com.example.datealarm.ui.components.WenjiPageTitleBar
 import com.example.datealarm.ui.components.WenjiSegmentedControl
@@ -111,6 +121,7 @@ import com.example.datealarm.ui.theme.TextSecondary
 import com.example.datealarm.ui.theme.TextTertiary
 import com.example.datealarm.ui.theme.WenjiRadius
 import com.example.datealarm.ui.theme.WenjiTextStyles
+import com.example.datealarm.util.DeviceVendor
 import com.example.datealarm.util.PermissionStatus
 import com.example.datealarm.util.VendorSettingsHelper
 import com.example.datealarm.widget.WenjiWidgetProvider
@@ -123,15 +134,38 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 class MainActivity : ComponentActivity() {
     companion object {
         private const val MAX_TITLE_LENGTH = 100
+        private const val PAGE_SIZE = 50
+
+        private const val STATE_SELECTED_TAB = "state_selected_tab"
+        private const val STATE_FILTER_INDEX = "state_filter_index"
+        private const val STATE_LOG_DATE_ISO = "state_log_date_iso"
+        private const val STATE_LOG_WEEK_MODE = "state_log_week_mode"
+        private const val STATE_SHOW_ADD_SHEET = "state_show_add_sheet"
+        private const val STATE_ADD_RECORD_ONLY = "state_add_record_only"
+        private const val STATE_PENDING_CLIPBOARD = "state_pending_clipboard"
+        private const val STATE_SHOW_LOG_DATE_PICKER = "state_show_log_date_picker"
+        private const val STATE_DETAIL_ALARM_ID = "state_detail_alarm_id"
+        private const val STATE_DETAIL_IS_EDITING = "state_detail_is_editing"
+        private const val STATE_DETAIL_EDIT_TEXT = "state_detail_edit_text"
+        private const val STATE_DETAIL_EDIT_ERROR = "state_detail_edit_error"
+        private const val STATE_PENDING_DELETE_ALARM_ID = "state_pending_delete_alarm_id"
+        private const val STATE_SHOW_EMPTY_TRASH = "state_show_empty_trash"
+        private const val STATE_TITLE = "state_title"
+        private const val STATE_DATE_TIME_ISO = "state_date_time_iso"
+        private const val STATE_SOURCE = "state_source"
+        private const val STATE_DETECTED_TIME_HINT = "state_detected_time_hint"
+        private const val STATE_USER_MANUALLY_PICKED_TIME = "state_user_manually_picked_time"
+        private const val STATE_ERROR_HINT = "state_error_hint"
     }
 
     private lateinit var store: AlarmStore
-    private var selectedTab by mutableIntStateOf(0) // 0=闻记, 1=日志, 2=防漏响
-    private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已提醒, 2=回收站
+    private var selectedTab by mutableIntStateOf(0) // 0=闻记, 1=日志, 2=设置
+    private var filterIndex by mutableIntStateOf(0) // 0=待提醒, 1=已提醒, 2=归档, 3=回收站
     private var logDateState by mutableStateOf(LocalDate.now())
     private var logWeekMode by mutableStateOf(false)
     private var showAddSheet by mutableStateOf(false)
@@ -139,12 +173,15 @@ class MainActivity : ComponentActivity() {
     private var pendingClipboardImport by mutableStateOf(false)
     private var showLogDatePicker by mutableStateOf(false)
     private var detailAlarm by mutableStateOf<DateAlarm?>(null)
+    private var detailIsEditing by mutableStateOf(false)
+    private var detailEditText by mutableStateOf("")
+    private var detailEditError by mutableStateOf<String?>(null)
     private var pendingDeleteAlarm by mutableStateOf<DateAlarm?>(null)
     private var showEmptyTrashDialog by mutableStateOf(false)
     private var lastBackPressMillis = 0L
 
     private var titleState by mutableStateOf("")
-    private var dateTimeState by mutableStateOf(LocalDateTime.now().plusMinutes(5).withSecond(0).withNano(0))
+    private var dateTimeState by mutableStateOf(earliestFutureSlot())
     private var sourceState by mutableStateOf("手动创建")
     private var detectedTimeHintState by mutableStateOf<String?>(null)
     private var userManuallyPickedTime by mutableStateOf(false)
@@ -185,15 +222,22 @@ class MainActivity : ComponentActivity() {
         )
         store = AlarmStore(this)
         autoStartConfirmedState = store.isAutoStartConfirmed()
+        AlarmAudioService.ensureNotificationChannel(this)
         AlarmAudioService.onAlarmsChanged = alarmsChangedListener
         refreshAlarms()
         permissionStatus = VendorSettingsHelper.checkStatus(this)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (savedInstanceState != null) {
+            restoreInstanceState(savedInstanceState)
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            val handledAction = handleShareIntent(intent)
+            if (!handledAction) {
+                restorePersistedDraft()
+            }
         }
-
-        handleShareIntent(intent)
 
         setContent {
             GooglePlayTheme {
@@ -208,6 +252,41 @@ class MainActivity : ComponentActivity() {
         permissionStatus = VendorSettingsHelper.checkStatus(this)
     }
 
+    override fun onPause() {
+        persistDraftIfNeeded()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        persistDraftIfNeeded()
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_SELECTED_TAB, selectedTab)
+        outState.putInt(STATE_FILTER_INDEX, filterIndex)
+        outState.putString(STATE_LOG_DATE_ISO, logDateState.toString())
+        outState.putBoolean(STATE_LOG_WEEK_MODE, logWeekMode)
+        outState.putBoolean(STATE_SHOW_ADD_SHEET, showAddSheet)
+        outState.putBoolean(STATE_ADD_RECORD_ONLY, addRecordOnlyMode)
+        outState.putBoolean(STATE_PENDING_CLIPBOARD, pendingClipboardImport)
+        outState.putBoolean(STATE_SHOW_LOG_DATE_PICKER, showLogDatePicker)
+        detailAlarm?.let { outState.putInt(STATE_DETAIL_ALARM_ID, it.id) }
+        outState.putBoolean(STATE_DETAIL_IS_EDITING, detailIsEditing)
+        outState.putString(STATE_DETAIL_EDIT_TEXT, detailEditText)
+        outState.putString(STATE_DETAIL_EDIT_ERROR, detailEditError)
+        pendingDeleteAlarm?.let { outState.putInt(STATE_PENDING_DELETE_ALARM_ID, it.id) }
+        outState.putBoolean(STATE_SHOW_EMPTY_TRASH, showEmptyTrashDialog)
+        outState.putString(STATE_TITLE, titleState)
+        outState.putString(STATE_DATE_TIME_ISO, dateTimeState.toString())
+        outState.putString(STATE_SOURCE, sourceState)
+        outState.putString(STATE_DETECTED_TIME_HINT, detectedTimeHintState)
+        outState.putBoolean(STATE_USER_MANUALLY_PICKED_TIME, userManuallyPickedTime)
+        outState.putString(STATE_ERROR_HINT, errorHintState)
+        persistDraftIfNeeded()
+    }
+
     override fun onDestroy() {
         if (AlarmAudioService.onAlarmsChanged === alarmsChangedListener) {
             AlarmAudioService.onAlarmsChanged = null
@@ -217,6 +296,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleShareIntent(intent)
     }
 
@@ -228,35 +308,183 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun findAlarmById(id: Int): DateAlarm? {
+        return alarmsState.find { it.id == id } ?: trashState.find { it.id == id }
+    }
+
+    private fun openDetailAlarm(alarm: DateAlarm) {
+        detailAlarm = alarm
+        detailIsEditing = false
+        detailEditText = alarm.title
+        detailEditError = null
+    }
+
+    private fun closeDetailAlarm() {
+        detailAlarm = null
+        detailIsEditing = false
+        detailEditText = ""
+        detailEditError = null
+        store.clearDraft()
+    }
+
+    private fun persistDraftIfNeeded() {
+        if (!::store.isInitialized) return
+        val currentDetail = detailAlarm
+        when {
+            showAddSheet && (titleState.isNotEmpty() || userManuallyPickedTime) -> {
+                store.saveDraft(
+                    InputDraft.AddForm(
+                        AddFormDraft(
+                            recordOnlyMode = addRecordOnlyMode,
+                            title = titleState,
+                            dateTimeIso = dateTimeState.toString(),
+                            source = sourceState,
+                            detectedTimeHint = detectedTimeHintState,
+                            userManuallyPickedTime = userManuallyPickedTime,
+                            errorHint = errorHintState,
+                            selectedTab = selectedTab,
+                            filterIndex = filterIndex,
+                            logDateIso = logDateState.toString(),
+                            logWeekMode = logWeekMode
+                        )
+                    )
+                )
+            }
+            currentDetail != null && detailIsEditing && detailEditText != currentDetail.title -> {
+                store.saveDraft(
+                    InputDraft.EditAlarm(
+                        EditAlarmDraft(
+                            alarmId = currentDetail.id,
+                            editText = detailEditText,
+                            editError = detailEditError,
+                            selectedTab = selectedTab,
+                            filterIndex = filterIndex,
+                            logDateIso = logDateState.toString(),
+                            logWeekMode = logWeekMode
+                        )
+                    )
+                )
+            }
+            else -> {
+                store.clearDraft()
+            }
+        }
+    }
+
+    private fun restoreInstanceState(savedInstanceState: Bundle) {
+        selectedTab = savedInstanceState.getInt(STATE_SELECTED_TAB, 0)
+        filterIndex = savedInstanceState.getInt(STATE_FILTER_INDEX, 0)
+        savedInstanceState.getString(STATE_LOG_DATE_ISO)?.let { iso ->
+            runCatching { LocalDate.parse(iso) }.getOrNull()?.let { logDateState = it }
+        }
+        logWeekMode = savedInstanceState.getBoolean(STATE_LOG_WEEK_MODE, false)
+        showAddSheet = savedInstanceState.getBoolean(STATE_SHOW_ADD_SHEET, false)
+        addRecordOnlyMode = savedInstanceState.getBoolean(STATE_ADD_RECORD_ONLY, false)
+        pendingClipboardImport = savedInstanceState.getBoolean(STATE_PENDING_CLIPBOARD, false)
+        showLogDatePicker = savedInstanceState.getBoolean(STATE_SHOW_LOG_DATE_PICKER, false)
+        showEmptyTrashDialog = savedInstanceState.getBoolean(STATE_SHOW_EMPTY_TRASH, false)
+
+        titleState = savedInstanceState.getString(STATE_TITLE, "")
+        savedInstanceState.getString(STATE_DATE_TIME_ISO)?.let { iso ->
+            runCatching { LocalDateTime.parse(iso) }.getOrNull()?.let { dateTimeState = it }
+        }
+        sourceState = savedInstanceState.getString(
+            STATE_SOURCE,
+            if (addRecordOnlyMode) "事件记录" else "手动创建"
+        )
+        detectedTimeHintState = savedInstanceState.getString(STATE_DETECTED_TIME_HINT)
+        userManuallyPickedTime = savedInstanceState.getBoolean(STATE_USER_MANUALLY_PICKED_TIME, false)
+        errorHintState = savedInstanceState.getString(STATE_ERROR_HINT)
+
+        if (savedInstanceState.containsKey(STATE_DETAIL_ALARM_ID)) {
+            val id = savedInstanceState.getInt(STATE_DETAIL_ALARM_ID)
+            val restoredAlarm = findAlarmById(id)
+            if (restoredAlarm != null) {
+                detailAlarm = restoredAlarm
+                detailIsEditing = savedInstanceState.getBoolean(STATE_DETAIL_IS_EDITING, false)
+                detailEditText = savedInstanceState.getString(STATE_DETAIL_EDIT_TEXT, restoredAlarm.title)
+                detailEditError = savedInstanceState.getString(STATE_DETAIL_EDIT_ERROR)
+            }
+        }
+        if (savedInstanceState.containsKey(STATE_PENDING_DELETE_ALARM_ID)) {
+            val id = savedInstanceState.getInt(STATE_PENDING_DELETE_ALARM_ID)
+            pendingDeleteAlarm = findAlarmById(id)
+        }
+    }
+
+    private fun restorePersistedDraft() {
+        when (val draft = store.loadDraft()) {
+            is InputDraft.AddForm -> {
+                val d = draft.draft
+                selectedTab = d.selectedTab
+                filterIndex = d.filterIndex
+                runCatching { LocalDate.parse(d.logDateIso) }.getOrNull()?.let { logDateState = it }
+                logWeekMode = d.logWeekMode
+                addRecordOnlyMode = d.recordOnlyMode
+                titleState = d.title.take(MAX_TITLE_LENGTH)
+                runCatching { LocalDateTime.parse(d.dateTimeIso) }.getOrNull()?.let { dateTimeState = it }
+                sourceState = d.source
+                detectedTimeHintState = d.detectedTimeHint
+                userManuallyPickedTime = d.userManuallyPickedTime
+                errorHintState = d.errorHint
+                showAddSheet = true
+            }
+            is InputDraft.EditAlarm -> {
+                val d = draft.draft
+                val alarm = findAlarmById(d.alarmId)
+                if (alarm != null && alarm.deletedAtMillis == null && !alarm.archived) {
+                    selectedTab = d.selectedTab
+                    filterIndex = d.filterIndex
+                    runCatching { LocalDate.parse(d.logDateIso) }.getOrNull()?.let { logDateState = it }
+                    logWeekMode = d.logWeekMode
+                    detailAlarm = alarm
+                    detailIsEditing = true
+                    detailEditText = d.editText.take(MAX_TITLE_LENGTH)
+                    detailEditError = d.editError
+                } else {
+                    store.clearDraft()
+                }
+            }
+            null -> Unit
+        }
+    }
+
     private fun refreshAlarms() {
         alarmsState = store.getAll()
         trashState = store.getTrash()
+        detailAlarm = detailAlarm?.let { current -> findAlarmById(current.id) }
+        if (detailAlarm == null && detailIsEditing) {
+            detailIsEditing = false
+            detailEditText = ""
+            detailEditError = null
+        }
+        pendingDeleteAlarm = pendingDeleteAlarm?.let { current -> findAlarmById(current.id) }
         WenjiWidgetProvider.updateAll(this)
     }
 
-    private fun handleShareIntent(intent: Intent?) {
-        if (intent == null) return
+    private fun handleShareIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
 
         when (intent.getStringExtra(WenjiWidgetProvider.EXTRA_WIDGET_ACTION)) {
             WenjiWidgetProvider.ACTION_OPEN_UPCOMING -> {
                 selectedTab = 0
                 filterIndex = 0
                 showAddSheet = false
-                return
+                return true
             }
             WenjiWidgetProvider.ACTION_OPEN_ADD -> {
                 selectedTab = 0
                 filterIndex = 0
                 resetAddForm()
                 showAddSheet = true
-                return
+                return true
             }
             WenjiWidgetProvider.ACTION_OPEN_PASTE -> {
                 selectedTab = 0
                 resetAddForm()
                 showAddSheet = true
                 pendingClipboardImport = true
-                return
+                return true
             }
         }
 
@@ -285,7 +513,7 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             else -> null
-        } ?: return
+        } ?: return false
 
         val refHost = referrer?.host.orEmpty()
         val streamAuth = getUriExtra(intent, Intent.EXTRA_STREAM)?.authority.orEmpty()
@@ -299,6 +527,7 @@ class MainActivity : ComponentActivity() {
         applyParsedText(incomingText, detectedSource)
         selectedTab = 0
         showAddSheet = true
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -430,7 +659,7 @@ class MainActivity : ComponentActivity() {
                 dateTimeState = aligned
                 detectedTimeHintState = ShareTextParser.formatSummary(aligned, now.toLocalDate())
             } else {
-                dateTimeState = roundUpTo5Min(now.plusMinutes(10))
+                dateTimeState = earliestFutureSlot(now)
                 detectedTimeHintState = null
             }
         }
@@ -469,10 +698,13 @@ class MainActivity : ComponentActivity() {
                 now
             }
         } else {
-            roundUpTo5Min(LocalDateTime.now().plusMinutes(10))
+            earliestFutureSlot()
         }
         sourceState = if (recordOnly) "事件记录" else "手动创建"
         errorHintState = null
+        if (::store.isInitialized) {
+            store.clearDraft()
+        }
     }
 
     // =========================================================================
@@ -538,7 +770,7 @@ class MainActivity : ComponentActivity() {
                             icon = { Icon(WenjiIcons.ShieldCheck, contentDescription = null, modifier = Modifier.size(22.dp)) },
                             label = {
                                 Text(
-                                    text = if (missingCount > 0) "防漏响($missingCount)" else "防漏响",
+                                    text = if (missingCount > 0) "设置($missingCount)" else "设置",
                                     style = WenjiTextStyles.LabelBadge
                                 )
                             }
@@ -725,14 +957,35 @@ class MainActivity : ComponentActivity() {
         detailAlarm?.let { alarm ->
             AlarmDetailAndEditDialog(
                 alarm = alarm,
-                onDismiss = { detailAlarm = null },
+                isEditing = detailIsEditing,
+                editText = detailEditText,
+                editError = detailEditError,
+                onStartEdit = {
+                    detailEditText = alarm.title
+                    detailEditError = null
+                    detailIsEditing = true
+                },
+                onEditTextChange = { updatedText ->
+                    detailEditText = updatedText
+                    detailEditError = null
+                },
+                onEditError = { err ->
+                    detailEditError = err
+                },
+                onCancelEdit = {
+                    detailEditText = alarm.title
+                    detailEditError = null
+                    detailIsEditing = false
+                    store.clearDraft()
+                },
+                onDismiss = { closeDetailAlarm() },
                 onSaveEdit = { updated ->
                     store.upsert(updated)
                     if (!updated.isRecordOnly && updated.enabled && updated.triggerAtMillis > System.currentTimeMillis()) {
                         AlarmScheduler.schedule(this@MainActivity, updated)
                     }
                     refreshAlarms()
-                    detailAlarm = null
+                    closeDetailAlarm()
                     Toast.makeText(
                         this@MainActivity,
                         if (updated.isRecordOnly) "已更新事件内容" else "已更新提醒内容",
@@ -741,10 +994,10 @@ class MainActivity : ComponentActivity() {
                 },
                 onRestore = {
                     restoreAlarm(alarm)
-                    detailAlarm = null
+                    closeDetailAlarm()
                 },
                 onRequestDelete = {
-                    detailAlarm = null
+                    closeDetailAlarm()
                     pendingDeleteAlarm = alarm
                 }
             )
@@ -815,13 +1068,13 @@ class MainActivity : ComponentActivity() {
     }
 
     // =========================================================================
-    // 模块 01 · 闻记主页（待提醒 / 已提醒 / 回收站 / 空态）
+    // 模块 01 · 闻记主页（待提醒 / 已提醒 / 归档 / 回收站 + 上拉分页加载）
     // =========================================================================
 
     @Composable
     private fun HomeAlarmsScreen(missingCount: Int) {
         var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        val hasUpcoming = alarmsState.any { !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
+        val hasUpcoming = alarmsState.any { !it.archived && !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
         LaunchedEffect(hasUpcoming, alarmsState) {
             nowMillis = System.currentTimeMillis()
             if (hasUpcoming) {
@@ -832,15 +1085,55 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val upcomingAlarms = alarmsState.filter { !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
-        val remindedAlarms = alarmsState.filter { it.isRecordOnly || !it.enabled || it.triggerAtMillis <= nowMillis }
+        val upcomingAlarms = alarmsState.filter { !it.archived && !it.isRecordOnly && it.enabled && it.triggerAtMillis > nowMillis }
+        val remindedAlarms = alarmsState
+            .filter { !it.archived && (it.isRecordOnly || !it.enabled || it.triggerAtMillis <= nowMillis) }
+            .sortedByDescending { it.triggerAtMillis }
+        val archivedAlarms = alarmsState
+            .filter { it.archived }
+            .sortedByDescending { it.triggerAtMillis }
         val displayed = when (filterIndex) {
             0 -> upcomingAlarms
             1 -> remindedAlarms
+            2 -> archivedAlarms
             else -> trashState
         }
 
+        // 每页默认加载 50 条，切换标签时重置为第 1 页
+        val listState = rememberLazyListState()
+        var visibleCount by rememberSaveable(filterIndex) { mutableIntStateOf(PAGE_SIZE) }
+        var isLoadingMore by remember(filterIndex) { mutableStateOf(false) }
+
+        val totalCount = displayed.size
+        val loadedCount = minOf(visibleCount, totalCount)
+        val hasMore = loadedCount < totalCount
+        val pagedDisplayed = displayed.take(loadedCount)
+
+        // 上拉接近底部时自动加载下一页（每页 50 条）
+        LaunchedEffect(listState, filterIndex, hasMore, totalCount) {
+            if (!hasMore) {
+                isLoadingMore = false
+                return@LaunchedEffect
+            }
+            snapshotFlow {
+                val layoutInfo = listState.layoutInfo
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val totalItems = layoutInfo.totalItemsCount
+                totalItems > 0 && lastVisible >= totalItems - 3
+            }
+                .distinctUntilChanged()
+                .collect { nearBottom ->
+                    if (nearBottom && !isLoadingMore && visibleCount < totalCount) {
+                        isLoadingMore = true
+                        delay(260L)
+                        visibleCount += PAGE_SIZE
+                        isLoadingMore = false
+                    }
+                }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -848,7 +1141,7 @@ class MainActivity : ComponentActivity() {
             item {
                 WenjiPageTitleBar(
                     title = "闻记",
-                    trailing = if (filterIndex == 2 && trashState.isNotEmpty()) {
+                    trailing = if (filterIndex == 3 && trashState.isNotEmpty()) {
                         {
                             Surface(
                                 onClick = { showEmptyTrashDialog = true },
@@ -876,11 +1169,7 @@ class MainActivity : ComponentActivity() {
 
             item {
                 WenjiSegmentedControl(
-                    options = listOf(
-                        "待提醒 (${upcomingAlarms.size})",
-                        "已提醒 (${remindedAlarms.size})",
-                        "回收站 (${trashState.size})"
-                    ),
+                    options = listOf("待提醒", "已提醒", "归档", "回收站"),
                     selectedIndex = filterIndex,
                     onSelect = { filterIndex = it }
                 )
@@ -913,7 +1202,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "还有 $missingCount 项防漏响权限未完成",
+                                    text = "还有 $missingCount 项提醒权限未开启",
                                     style = WenjiTextStyles.CaptionBold,
                                     color = BrandPrimaryDark
                                 )
@@ -939,7 +1228,41 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            if (filterIndex == 1) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(WenjiRadius.Md),
+                        color = SurfaceVariant
+                    ) {
+                        Text(
+                            text = "仅保留近 3 天（今天 / 昨天 / 前天），更早记录自动归档；长按可「已读」或「归档」",
+                            style = WenjiTextStyles.CaptionRegular,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+
             if (filterIndex == 2) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(WenjiRadius.Md),
+                        color = SurfaceVariant
+                    ) {
+                        Text(
+                            text = "已提醒超过 3 天自动归档，均为已读记录，仅支持查看、不可删除",
+                            style = WenjiTextStyles.CaptionRegular,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+
+            if (filterIndex == 3) {
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -987,8 +1310,9 @@ class MainActivity : ComponentActivity() {
                             }
                             Text(
                                 text = when (filterIndex) {
-                                    1 -> "暂无已提醒记录"
-                                    2 -> "回收站为空"
+                                    1 -> "暂无近 3 天已提醒记录"
+                                    2 -> "暂无归档记录"
+                                    3 -> "回收站为空"
                                     else -> "暂无待提醒闹钟"
                                 },
                                 style = WenjiTextStyles.CardTitle,
@@ -996,7 +1320,8 @@ class MainActivity : ComponentActivity() {
                             )
                             Text(
                                 text = when (filterIndex) {
-                                    2 -> "删除的提醒会在这里保留 7 天，随时可以恢复"
+                                    2 -> "已提醒超过 3 天的记录会自动归档，也可长按已提醒记录手动归档"
+                                    3 -> "删除的提醒会在这里保留 7 天，随时可以恢复"
                                     else -> "点击右下角「设提醒」或「记事件」快速添加"
                                 },
                                 style = WenjiTextStyles.CaptionRegular,
@@ -1008,17 +1333,15 @@ class MainActivity : ComponentActivity() {
             } else if (filterIndex == 1) {
                 val today = LocalDate.now()
                 val zone = ZoneId.systemDefault()
-                val todayReminded = remindedAlarms
+                val todayReminded = pagedDisplayed
                     .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() == today }
-                    .sortedByDescending { it.triggerAtMillis }
-                val earlierReminded = remindedAlarms
+                val recentReminded = pagedDisplayed
                     .filter { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zone).toLocalDate() != today }
-                    .sortedByDescending { it.triggerAtMillis }
 
                 if (todayReminded.isNotEmpty()) {
                     item {
                         Text(
-                            text = "今天已提醒 (${todayReminded.size}) · 长按可标已阅变灰",
+                            text = "今天已提醒 (${todayReminded.size})",
                             style = WenjiTextStyles.CaptionBold,
                             color = BrandPrimary
                         )
@@ -1027,39 +1350,52 @@ class MainActivity : ComponentActivity() {
                         PlayStyleAlarmCard(
                             alarm = alarm,
                             isExpired = true,
+                            isArchived = false,
                             isTrash = false,
                             nowMillis = nowMillis,
                             highlightTodayExpired = !alarm.acknowledged && !alarm.isRecordOnly,
-                            allowLongPressAck = !alarm.isRecordOnly
+                            enableRemindedLongPressMenu = true
                         )
                     }
                 }
 
-                if (earlierReminded.isNotEmpty()) {
+                if (recentReminded.isNotEmpty()) {
                     item {
                         Text(
-                            text = "更早以前 (${earlierReminded.size})",
+                            text = "昨天 · 前天 (${recentReminded.size})",
                             style = WenjiTextStyles.CaptionMedium,
                             color = TextSecondary,
                             modifier = Modifier.padding(top = if (todayReminded.isNotEmpty()) 6.dp else 0.dp)
                         )
                     }
-                    items(earlierReminded, key = { it.id }) { alarm ->
+                    items(recentReminded, key = { it.id }) { alarm ->
                         PlayStyleAlarmCard(
                             alarm = alarm,
                             isExpired = true,
+                            isArchived = false,
                             isTrash = false,
                             nowMillis = nowMillis,
-                            highlightTodayExpired = false
+                            highlightTodayExpired = false,
+                            enableRemindedLongPressMenu = true
                         )
                     }
                 }
             } else {
-                items(displayed, key = { it.id }) { alarm ->
+                if (filterIndex == 2) {
+                    item {
+                        Text(
+                            text = "已归档记录 ($totalCount)",
+                            style = WenjiTextStyles.CaptionMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                items(pagedDisplayed, key = { it.id }) { alarm ->
                     PlayStyleAlarmCard(
                         alarm = alarm,
-                        isExpired = alarm.isRecordOnly || !alarm.enabled || alarm.triggerAtMillis <= nowMillis,
-                        isTrash = filterIndex == 2,
+                        isExpired = filterIndex == 2 || alarm.isRecordOnly || !alarm.enabled || alarm.triggerAtMillis <= nowMillis,
+                        isArchived = filterIndex == 2,
+                        isTrash = filterIndex == 3,
                         nowMillis = nowMillis,
                         highlightTodayExpired = false,
                         onEarlyDismiss = if (filterIndex == 0 && alarm.snoozeCount > 0) {
@@ -1070,6 +1406,66 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+
+            // 方案 A · 极简线性上拉分页底部提示
+            if (totalCount > 0) {
+                item(key = "pagination_footer_$filterIndex") {
+                    PaginationFooterPlanA(
+                        loadedCount = loadedCount,
+                        totalCount = totalCount,
+                        hasMore = hasMore,
+                        isLoadingMore = isLoadingMore
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PaginationFooterPlanA(
+        loadedCount: Int,
+        totalCount: Int,
+        hasMore: Boolean,
+        isLoadingMore: Boolean
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isLoadingMore || hasMore) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = BrandPrimary,
+                    trackColor = BrandPrimaryBorder
+                )
+                Text(
+                    text = "正在加载更多… ($loadedCount / $totalCount)",
+                    style = WenjiTextStyles.CaptionMedium,
+                    color = TextSecondary
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(1.dp)
+                        .background(BorderDefault)
+                )
+                Text(
+                    text = "已显示全部 $totalCount 条",
+                    style = WenjiTextStyles.CaptionRegular,
+                    color = TextTertiary
+                )
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(1.dp)
+                        .background(BorderDefault)
+                )
+            }
         }
     }
 
@@ -1078,13 +1474,15 @@ class MainActivity : ComponentActivity() {
     private fun PlayStyleAlarmCard(
         alarm: DateAlarm,
         isExpired: Boolean,
+        isArchived: Boolean = false,
         isTrash: Boolean,
         nowMillis: Long = System.currentTimeMillis(),
         highlightTodayExpired: Boolean = false,
-        allowLongPressAck: Boolean = false,
+        enableRemindedLongPressMenu: Boolean = false,
         onEarlyDismiss: (() -> Unit)? = null
     ) {
         val haptic = LocalHapticFeedback.current
+        var showLongPressMenu by remember(alarm.id) { mutableStateOf(false) }
         val dt = Instant.ofEpochMilli(alarm.triggerAtMillis)
             .atZone(ZoneId.systemDefault())
             .toLocalDateTime()
@@ -1106,185 +1504,261 @@ class MainActivity : ComponentActivity() {
         } else {
             "$datePrefix ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
         }
-        val isSnoozedUpcoming = !isExpired && !isTrash && !alarm.isRecordOnly && alarm.snoozeCount > 0
+        val isSnoozedUpcoming = !isExpired && !isArchived && !isTrash && !alarm.isRecordOnly && alarm.snoozeCount > 0
         val isHighlighted = highlightTodayExpired || isSnoozedUpcoming
-        val isMuted = (isExpired || isTrash) && !highlightTodayExpired
+        val isMuted = (isExpired || isArchived || isTrash) && !highlightTodayExpired
 
         val cardShape = RoundedCornerShape(WenjiRadius.Lg)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 2.dp,
-                    shape = cardShape,
-                    ambientColor = Color(0x0D171A24),
-                    spotColor = Color(0x0D171A24)
-                )
-                .clip(cardShape)
-                .combinedClickable(
-                    onClick = { detailAlarm = alarm },
-                    onLongClick = {
-                        if (allowLongPressAck) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val ack = store.toggleAcknowledged(alarm.id)
-                            refreshAlarms()
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (ack) "已标为已阅" else "已恢复高亮提醒",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                ),
-            shape = cardShape,
-            color = if (isHighlighted) BrandPrimaryTint else SurfaceCard,
-            border = BorderStroke(1.dp, if (isHighlighted) BrandPrimaryBorder else BorderDefault)
-        ) {
-            Column(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // 顶部元信息行
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (highlightTodayExpired) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandPrimary)
-                            )
+                    .shadow(
+                        elevation = 2.dp,
+                        shape = cardShape,
+                        ambientColor = Color(0x0D171A24),
+                        spotColor = Color(0x0D171A24)
+                    )
+                    .clip(cardShape)
+                    .combinedClickable(
+                        onClick = { openDetailAlarm(alarm) },
+                        onLongClick = {
+                            if (enableRemindedLongPressMenu) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showLongPressMenu = true
+                            }
                         }
-                        Text(
-                            text = dateTimeText,
-                            style = WenjiTextStyles.CardTitle,
-                            color = if (isMuted) TextSecondary else BrandPrimary
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(WenjiRadius.Xs),
-                            color = if (isHighlighted) SurfaceCard else SurfaceBg
+                    ),
+                shape = cardShape,
+                color = if (isHighlighted) BrandPrimaryTint else SurfaceCard,
+                border = BorderStroke(
+                    if (showLongPressMenu) 1.5.dp else 1.dp,
+                    when {
+                        showLongPressMenu -> BrandPrimary
+                        isHighlighted -> BrandPrimaryBorder
+                        else -> BorderDefault
+                    }
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // 顶部元信息行
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (highlightTodayExpired) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(BrandPrimary)
+                                )
+                            }
                             Text(
-                                text = alarm.source,
-                                style = WenjiTextStyles.LabelBadge,
-                                color = if (isHighlighted) BrandPrimaryDark else TextSecondary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                text = dateTimeText,
+                                style = WenjiTextStyles.CardTitle,
+                                color = if (isMuted) TextSecondary else BrandPrimary
                             )
+                            Surface(
+                                shape = RoundedCornerShape(WenjiRadius.Xs),
+                                color = if (isHighlighted) SurfaceCard else SurfaceBg
+                            ) {
+                                Text(
+                                    text = alarm.source,
+                                    style = WenjiTextStyles.LabelBadge,
+                                    color = if (isHighlighted) BrandPrimaryDark else TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isArchived) {
+                                Surface(
+                                    shape = RoundedCornerShape(WenjiRadius.Pill),
+                                    color = SurfaceVariant
+                                ) {
+                                    Text(
+                                        text = "已归档",
+                                        style = WenjiTextStyles.LabelBadge,
+                                        color = TextTertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                if (isTrash) {
+                                    Surface(
+                                        onClick = { restoreAlarm(alarm) },
+                                        shape = RoundedCornerShape(WenjiRadius.Sm),
+                                        color = BrandPrimaryTint
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = WenjiIcons.Refresh,
+                                                contentDescription = "恢复",
+                                                tint = BrandPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    onClick = { pendingDeleteAlarm = alarm },
+                                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                                    color = if (isHighlighted) SurfaceCard else SurfaceBg
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = WenjiIcons.Trash,
+                                            contentDescription = if (isTrash) "彻底删除" else "删除",
+                                            tint = if (isTrash) StatusDanger else TextTertiary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (isTrash) {
+                    // 主体文字
+                    Text(
+                        text = ShareTextParser.convertWeChatEmojis(alarm.title),
+                        style = WenjiTextStyles.BodyMedium,
+                        color = if (isMuted) TextSecondary else TextPrimary,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // 稍后提醒倒计时与「提前关闭」
+                    if (isSnoozedUpcoming) {
+                        val remainSec = ((alarm.triggerAtMillis - nowMillis) / 1000L).coerceAtLeast(0L)
+                        val hours = remainSec / 3600
+                        val mins = (remainSec % 3600) / 60
+                        val secs = remainSec % 60
+                        val countdownText = if (hours > 0) {
+                            String.format("%d:%02d:%02d", hours, mins, secs)
+                        } else {
+                            String.format("%02d:%02d", mins, secs)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
-                                onClick = { restoreAlarm(alarm) },
                                 shape = RoundedCornerShape(WenjiRadius.Sm),
-                                color = BrandPrimaryTint
+                                color = SurfaceCard
                             ) {
-                                Box(
-                                    modifier = Modifier.size(32.dp),
-                                    contentAlignment = Alignment.Center
+                                Text(
+                                    text = "稍后提醒 (${alarm.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT}) · $countdownText 后响铃",
+                                    style = WenjiTextStyles.CaptionBold,
+                                    color = BrandPrimaryDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                            if (onEarlyDismiss != null) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    onClick = onEarlyDismiss,
+                                    shape = RoundedCornerShape(WenjiRadius.Sm),
+                                    color = BrandPrimary
                                 ) {
-                                    Icon(
-                                        imageVector = WenjiIcons.Refresh,
-                                        contentDescription = "恢复",
-                                        tint = BrandPrimary,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = "提前关闭",
+                                        style = WenjiTextStyles.CaptionBold,
+                                        color = TextOnPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }
                         }
-                        Surface(
-                            onClick = { pendingDeleteAlarm = alarm },
-                            shape = RoundedCornerShape(WenjiRadius.Sm),
-                            color = if (isHighlighted) SurfaceCard else SurfaceBg
-                        ) {
-                            Box(
-                                modifier = Modifier.size(32.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = WenjiIcons.Trash,
-                                    contentDescription = if (isTrash) "彻底删除" else "删除",
-                                    tint = if (isTrash) StatusDanger else TextTertiary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
                     }
                 }
+            }
 
-                // 主体文字
-                Text(
-                    text = ShareTextParser.convertWeChatEmojis(alarm.title),
-                    style = WenjiTextStyles.BodyMedium,
-                    color = if (isMuted) TextSecondary else TextPrimary,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // 稍后提醒倒计时与「提前关闭」
-                if (isSnoozedUpcoming) {
-                    val remainSec = ((alarm.triggerAtMillis - nowMillis) / 1000L).coerceAtLeast(0L)
-                    val hours = remainSec / 3600
-                    val mins = (remainSec % 3600) / 60
-                    val secs = remainSec % 60
-                    val countdownText = if (hours > 0) {
-                        String.format("%d:%02d:%02d", hours, mins, secs)
-                    } else {
-                        String.format("%02d:%02d", mins, secs)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(WenjiRadius.Sm),
-                            color = SurfaceCard
-                        ) {
-                            Text(
-                                text = "稍后提醒 (${alarm.snoozeCount}/${AlarmScheduler.MAX_SNOOZE_COUNT}) · $countdownText 后响铃",
-                                style = WenjiTextStyles.CaptionBold,
-                                color = BrandPrimaryDark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                        }
-                        if (onEarlyDismiss != null) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                onClick = onEarlyDismiss,
-                                shape = RoundedCornerShape(WenjiRadius.Sm),
-                                color = BrandPrimary
-                            ) {
+            // 「已提醒」长按双菜单：已读 / 归档
+            if (enableRemindedLongPressMenu) {
+                DropdownMenu(
+                    expanded = showLongPressMenu,
+                    onDismissRequest = { showLongPressMenu = false },
+                    containerColor = SurfaceCard,
+                    shape = RoundedCornerShape(WenjiRadius.Md)
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "提前关闭",
-                                    style = WenjiTextStyles.CaptionBold,
-                                    color = TextOnPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    text = if (alarm.acknowledged) "取消已读" else "已读",
+                                    style = WenjiTextStyles.BodyBold,
+                                    color = BrandPrimaryDark
+                                )
+                                Text(
+                                    text = if (alarm.acknowledged) "恢复高亮提醒" else "标为已阅变灰",
+                                    style = WenjiTextStyles.LabelBadge,
+                                    color = TextSecondary
                                 )
                             }
+                        },
+                        onClick = {
+                            showLongPressMenu = false
+                            val ack = store.toggleAcknowledged(alarm.id)
+                            refreshAlarms()
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (ack) "已标为已读" else "已恢复高亮提醒",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                    }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "归档",
+                                    style = WenjiTextStyles.BodyMedium,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "标为已读并移入归档（仅可查看）",
+                                    style = WenjiTextStyles.LabelBadge,
+                                    color = TextTertiary
+                                )
+                            }
+                        },
+                        onClick = {
+                            showLongPressMenu = false
+                            store.archive(alarm.id)
+                            refreshAlarms()
+                            Toast.makeText(this@MainActivity, "已移入归档（仅可查看）", Toast.LENGTH_SHORT).show()
+                        }
+                    )
                 }
             }
         }
@@ -1476,6 +1950,7 @@ class MainActivity : ComponentActivity() {
                                     userManuallyPickedTime = false
                                     sourceState = if (addRecordOnlyMode) "事件记录" else "手动创建"
                                     errorHintState = null
+                                    store.clearDraft()
                                 }
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -1498,7 +1973,7 @@ class MainActivity : ComponentActivity() {
                 )
             } else {
                 val quickPresets = listOf(
-                    10L to "10分钟后",
+                    5L to "5分钟后",
                     30L to "半小时后",
                     60L to "1小时后",
                     120L to "2小时后"
@@ -1867,7 +2342,7 @@ class MainActivity : ComponentActivity() {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { detailAlarm = alarm }
+                                        .clickable { openDetailAlarm(alarm) }
                                         .padding(vertical = 4.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -1938,14 +2413,21 @@ class MainActivity : ComponentActivity() {
     }
 
     // =========================================================================
-    // 模块 04 · 防漏响权限配置（体检进度条 + 3 态语义卡片）
+    // 模块 04 · 提醒权限设置（按手机系统动态展示开关）
     // =========================================================================
 
     @Composable
     private fun PermissionGuideScreen(status: PermissionStatus) {
-        val doneCount = 4 - status.missingCount
-        val progress = (doneCount / 4f).coerceIn(0f, 1f)
-        val percent = (doneCount * 25).coerceIn(0, 100)
+        val totalCount = status.totalCount
+        val doneCount = totalCount - status.missingCount
+        val progress = (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+        val percent = ((doneCount * 100) / totalCount).coerceIn(0, 100)
+        val vendor = status.vendor
+        var stepNo = 0
+        fun nextStep(): Int {
+            stepNo += 1
+            return stepNo
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1954,16 +2436,16 @@ class MainActivity : ComponentActivity() {
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    WenjiPageTitleBar("防漏响权限配置")
+                    WenjiPageTitleBar("提醒权限设置")
                     Text(
-                        text = "按顺序完成以下设置，发给朋友装机也能 1 分钟配好",
+                        text = "已自动识别当前系统：${VendorSettingsHelper.vendorDisplayName(vendor)}，仅展示本机所需项",
                         style = WenjiTextStyles.CaptionRegular,
                         color = TextSecondary
                     )
                 }
             }
 
-            // 防漏响体检进度卡片
+            // 权限体检进度卡片
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -1983,7 +2465,7 @@ class MainActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "自动体检权限 · 已完成 $doneCount/4 项",
+                                text = "本机提醒权限 · 已完成 $doneCount/$totalCount 项",
                                 style = WenjiTextStyles.BodyBold,
                                 color = BrandPrimaryDark
                             )
@@ -2009,7 +2491,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         Text(
-                            text = "当前机型适配建议：${VendorSettingsHelper.deviceBrandHint()}",
+                            text = VendorSettingsHelper.deviceBrandHint(),
                             style = WenjiTextStyles.CaptionRegular,
                             color = TextSecondary
                         )
@@ -2017,44 +2499,77 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val notifStep = nextStep()
             item {
                 GuideStepCard(
-                    stepTitle = "1. 允许通知权限",
-                    description = "到点弹出顶部横幅和锁屏提醒，必须开启。",
+                    stepTitle = "$notifStep. 允许通知权限",
+                    description = if (vendor == DeviceVendor.COLOROS) {
+                        "到点弹出锁屏与横幅强提醒，需确保「闻记强提醒闹钟」渠道允许通知。"
+                    } else {
+                        "到点弹出顶部横幅和锁屏提醒，必须开启。"
+                    },
                     statusText = if (status.notificationsEnabled) "已开启" else "未开启",
                     badgeState = if (status.notificationsEnabled) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = "去设置",
                     onAction = { VendorSettingsHelper.openNotificationSettings(this@MainActivity) }
                 )
             }
-            item {
-                GuideStepCard(
-                    stepTitle = "2. 允许精确闹钟权限",
-                    description = "确保任意指定日期到点准时触发，不被系统省电合并延迟。",
-                    statusText = if (status.exactAlarmEnabled) "已开启" else "未开启",
-                    badgeState = if (status.exactAlarmEnabled) StepBadgeState.Done else StepBadgeState.Danger,
-                    buttonText = "去开启",
-                    onAction = { VendorSettingsHelper.openExactAlarmSettings(this@MainActivity) }
-                )
+
+            if (status.needsExactAlarmCheck) {
+                val exactStep = nextStep()
+                item {
+                    GuideStepCard(
+                        stepTitle = "$exactStep. 允许精确闹钟权限",
+                        description = "确保任意指定日期到点准时触发，不被系统省电合并延迟。",
+                        statusText = if (status.exactAlarmEnabled) "已开启" else "未开启",
+                        badgeState = if (status.exactAlarmEnabled) StepBadgeState.Done else StepBadgeState.Danger,
+                        buttonText = "去开启",
+                        onAction = { VendorSettingsHelper.openExactAlarmSettings(this@MainActivity) }
+                    )
+                }
             }
-            item {
-                GuideStepCard(
-                    stepTitle = "3. 锁屏全屏提醒（Android 14+）",
-                    description = "锁屏状态下直接亮屏弹出全屏响铃与多档稍后提醒按钮。",
-                    statusText = if (status.fullScreenIntentEnabled) "已开启" else "未开启",
-                    badgeState = if (status.fullScreenIntentEnabled) StepBadgeState.Done else StepBadgeState.Danger,
-                    buttonText = "去开启",
-                    onAction = { VendorSettingsHelper.openFullScreenIntentSettings(this@MainActivity) }
-                )
+
+            if (status.needsFullScreenIntentCheck) {
+                val fsiStep = nextStep()
+                item {
+                    GuideStepCard(
+                        stepTitle = "$fsiStep. 锁屏全屏提醒（Android 14+）",
+                        description = if (vendor == DeviceVendor.COLOROS) {
+                            "锁屏状态下亮屏弹出全屏响铃。若已显示开启但未生效，可点进去关闭再重开一次。"
+                        } else {
+                            "锁屏状态下直接亮屏弹出全屏响铃与多档稍后提醒按钮。"
+                        },
+                        statusText = if (status.fullScreenIntentEnabled) "已开启" else "未开启",
+                        badgeState = if (status.fullScreenIntentEnabled) StepBadgeState.Done else StepBadgeState.Danger,
+                        buttonText = "去开启",
+                        onAction = { VendorSettingsHelper.openFullScreenIntentSettings(this@MainActivity) }
+                    )
+                }
             }
+
+            val batteryStep = nextStep()
             item {
-                GuideStepCard(
-                    stepTitle = "4. 关闭电池优化（后台白名单）",
-                    description = if (status.batteryOptimizationIgnored) {
-                        "已加入白名单。如需核对请前往：设置 → 应用 → 闻记 → 耗电管理 →「完全允许后台行为」。"
+                val batteryDesc = when (vendor) {
+                    DeviceVendor.COLOROS -> if (status.batteryOptimizationIgnored) {
+                        "已加入白名单。如需核对请前往：应用详情 → 耗电管理 →「完全允许后台行为」。"
+                    } else {
+                        "防止息屏后被 ColorOS 冻结，保障跨天与远期日期闹钟准时响铃。"
+                    }
+                    DeviceVendor.HYPEROS -> if (status.batteryOptimizationIgnored) {
+                        "已关闭电池优化。建议同步确认省电策略为「无限制」。"
+                    } else {
+                        "防止息屏后被 HyperOS 冻结，建议设为无限制。"
+                    }
+                    DeviceVendor.SAMSUNG -> "建议将「闻记」电池设为「不受限制」，避免加入自动休眠列表。"
+                    else -> if (status.batteryOptimizationIgnored) {
+                        "已加入电池白名单，保障跨天与远期日期闹钟准时响铃。"
                     } else {
                         "防止息屏后被系统冻结，保障超过 24 小时的远期日期闹钟。"
-                    },
+                    }
+                }
+                GuideStepCard(
+                    stepTitle = "$batteryStep. 关闭电池优化（后台白名单）",
+                    description = batteryDesc,
                     statusText = if (status.batteryOptimizationIgnored) "已开启" else "建议开启",
                     badgeState = if (status.batteryOptimizationIgnored) StepBadgeState.Done else StepBadgeState.Danger,
                     buttonText = if (status.batteryOptimizationIgnored) null else "一键允许",
@@ -2063,27 +2578,78 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            item {
-                Text(
-                    text = "手动核对项（系统无法自动检测）",
-                    style = WenjiTextStyles.CaptionBold,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, start = 2.dp)
-                )
-            }
-            item {
-                ManualAutoStartCard(
-                    confirmed = autoStartConfirmedState,
-                    onToggleConfirmed = { next ->
-                        autoStartConfirmedState = next
-                        store.setAutoStartConfirmed(next)
-                        Toast.makeText(
-                            this@MainActivity,
-                            if (next) "已标记自启动为已开启" else "已取消手动确认",
-                            Toast.LENGTH_SHORT
-                        ).show()
+
+            // 厂商专属手动核对项（仅国产 ROM 显示，原生 / 三星自动隐藏）
+            val showVendorManualSection = vendor in setOf(
+                DeviceVendor.COLOROS,
+                DeviceVendor.HYPEROS,
+                DeviceVendor.ORIGINOS,
+                DeviceVendor.HARMONYOS
+            )
+            if (showVendorManualSection) {
+                item {
+                    Text(
+                        text = "${VendorSettingsHelper.vendorDisplayName(vendor)} 专属核对项",
+                        style = WenjiTextStyles.CaptionBold,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                    )
+                }
+
+                when (vendor) {
+                    DeviceVendor.COLOROS -> {
+                        item {
+                            GuideStepCard(
+                                stepTitle = "强提醒渠道：锁屏与横幅开关",
+                                description = "进入「闻记强提醒闹钟」渠道，确认开启「锁屏通知」与「横幅通知」。",
+                                statusText = "手动核对",
+                                badgeState = StepBadgeState.Warning,
+                                buttonText = "去检查",
+                                onAction = { VendorSettingsHelper.openAlarmChannelSettings(this@MainActivity) }
+                            )
+                        }
                     }
-                )
+                    DeviceVendor.HYPEROS -> {
+                        item {
+                            GuideStepCard(
+                                stepTitle = "锁屏显示 & 后台弹出界面",
+                                description = "小米系统需在「其他权限」中手动开启「锁屏显示」与「后台弹出界面」。",
+                                statusText = "手动核对",
+                                badgeState = StepBadgeState.Warning,
+                                buttonText = "去开启",
+                                onAction = { VendorSettingsHelper.openMiuiOtherPermissions(this@MainActivity) }
+                            )
+                        }
+                    }
+                    DeviceVendor.ORIGINOS -> {
+                        item {
+                            GuideStepCard(
+                                stepTitle = "锁屏显示 & 后台弹出界面",
+                                description = "vivo 系统需在权限管理中开启「锁屏显示」与「后台弹出界面」。",
+                                statusText = "手动核对",
+                                badgeState = StepBadgeState.Warning,
+                                buttonText = "去开启",
+                                onAction = { VendorSettingsHelper.openVivoPermissions(this@MainActivity) }
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+
+                item {
+                    ManualAutoStartCard(
+                        confirmed = autoStartConfirmedState,
+                        onToggleConfirmed = { next ->
+                            autoStartConfirmedState = next
+                            store.setAutoStartConfirmed(next)
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (next) "已标记自启动为已开启" else "已取消手动确认",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    )
+                }
             }
             item {
                 TechSupportWeChatCard(
@@ -2094,6 +2660,20 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this@MainActivity, "已复制技术支持微信号：vanezkw", Toast.LENGTH_SHORT).show()
                     }
                 )
+            }
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "版本号 ${BuildConfig.BUILD_VERSION_STAMP}",
+                        style = WenjiTextStyles.CaptionRegular,
+                        color = TextTertiary
+                    )
+                }
             }
         }
     }
@@ -2422,6 +3002,13 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AlarmDetailAndEditDialog(
         alarm: DateAlarm,
+        isEditing: Boolean,
+        editText: String,
+        editError: String?,
+        onStartEdit: () -> Unit,
+        onEditTextChange: (String) -> Unit,
+        onEditError: (String) -> Unit,
+        onCancelEdit: () -> Unit,
         onDismiss: () -> Unit,
         onSaveEdit: (DateAlarm) -> Unit,
         onRestore: () -> Unit,
@@ -2436,12 +3023,9 @@ class MainActivity : ComponentActivity() {
             dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
         }
         val inTrash = alarm.deletedAtMillis != null
-        val isUpcoming = !inTrash && !alarm.isRecordOnly && alarm.enabled && alarm.triggerAtMillis > System.currentTimeMillis()
-        val canEdit = !inTrash && (isUpcoming || alarm.isRecordOnly)
-
-        var isEditing by remember(alarm.id) { mutableStateOf(false) }
-        var editText by remember(alarm.id) { mutableStateOf(alarm.title) }
-        var editError by remember(alarm.id) { mutableStateOf<String?>(null) }
+        val isArchived = alarm.archived && !inTrash
+        val isUpcoming = !inTrash && !isArchived && !alarm.isRecordOnly && alarm.enabled && alarm.triggerAtMillis > System.currentTimeMillis()
+        val canEdit = !inTrash && !isArchived && (isUpcoming || alarm.isRecordOnly)
 
         Dialog(onDismissRequest = onDismiss) {
             Surface(
@@ -2461,6 +3045,7 @@ class MainActivity : ComponentActivity() {
                             text = when {
                                 isEditing -> if (alarm.isRecordOnly) "修改事件内容" else "修改提醒内容"
                                 inTrash -> "回收站记录详情"
+                                isArchived -> "归档记录详情（只读）"
                                 alarm.isRecordOnly -> "事件记录详情"
                                 else -> "提醒详情"
                             },
@@ -2495,8 +3080,7 @@ class MainActivity : ComponentActivity() {
                                 BasicTextField(
                                     value = editText,
                                     onValueChange = {
-                                        editText = it.take(MAX_TITLE_LENGTH)
-                                        editError = null
+                                        onEditTextChange(it.take(MAX_TITLE_LENGTH))
                                     },
                                     textStyle = WenjiTextStyles.BodyMedium.copy(color = TextPrimary),
                                     cursorBrush = SolidColor(BrandPrimary),
@@ -2539,18 +3123,14 @@ class MainActivity : ComponentActivity() {
                                 color = TextSecondary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(WenjiRadius.Sm))
-                                    .clickable {
-                                        editText = alarm.title
-                                        editError = null
-                                        isEditing = false
-                                    }
+                                    .clickable { onCancelEdit() }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                             Surface(
                                 onClick = {
                                     val trimmed = editText.trim()
                                     if (trimmed.isEmpty()) {
-                                        editError = "提醒内容不能为空"
+                                        onEditError("提醒内容不能为空")
                                         return@Surface
                                     }
                                     onSaveEdit(alarm.copy(title = trimmed))
@@ -2582,6 +3162,12 @@ class MainActivity : ComponentActivity() {
                                         .clickable { onRestore() }
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 )
+                            } else if (isArchived) {
+                                Text(
+                                    text = "已归档 · 仅可查看",
+                                    style = WenjiTextStyles.CaptionRegular,
+                                    color = TextTertiary
+                                )
                             } else {
                                 Text(
                                     text = "删除",
@@ -2597,11 +3183,7 @@ class MainActivity : ComponentActivity() {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (canEdit) {
                                     Surface(
-                                        onClick = {
-                                            editText = alarm.title
-                                            editError = null
-                                            isEditing = true
-                                        },
+                                        onClick = onStartEdit,
                                         shape = RoundedCornerShape(WenjiRadius.Sm),
                                         color = BrandPrimaryTint
                                     ) {

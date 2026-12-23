@@ -68,7 +68,7 @@
             android:paddingEnd="12dp"
             android:paddingBottom="6dp"
             android:text="延迟5分钟"
-            android:textColor="#C83B0E"
+            android:textColor="#9A2805"
             android:textSize="12sp"
             android:textStyle="bold" />
 
